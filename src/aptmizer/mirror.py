@@ -9,6 +9,10 @@ def get_mirror_path() -> Path:
     """Return the path to the project's mirrors.toml file."""
     return Path(__file__).resolve().parents[2] / "mirrors.toml"
 
+def normalize_mirror_url(url: str) -> str:
+    """Ensure a mirror URL ends with exactly one slash."""
+    return url.rstrip("/") + "/"
+
 
 def get_config() -> dict[str, Any]:
     """Load and return the mirror catalog."""
@@ -82,6 +86,7 @@ def get_mirror_list(
             mirrors.append(
                 {
                     **mirror,
+                    "url": normalize_mirror_url(mirror["url"]),
                     "country": country_code,
                     "country_name": country_data.get("name", country_code),
                 }
@@ -93,6 +98,7 @@ def get_mirror_list(
             mirrors.append(
                 {
                     **mirror,
+                    "url": normalize_mirror_url(mirror["url"]),
                     "country": None,
                     "country_name": "Global",
                     "catalog_key": key,

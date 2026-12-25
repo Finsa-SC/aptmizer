@@ -1,4 +1,7 @@
 import curl_cffi, time, tldextract
+from curl_cffi import AsyncSession
+import asyncio
+
 from aptmizer.mirror import get_mirror_list
 
 def humanize_bytes(value: int | float) -> str:
@@ -21,23 +24,46 @@ def humanize_bytes(value: int | float) -> str:
     return f"{formatted} {units[i]}"
 
 
-def test_speed(url: str):
+async def benchmark_one(session: AsyncSession, mirror: dict):
+    extracted = tldextract.extract(mirror["url"])
+    domain = f"{extracted.domain}.{extracted.suffix}"
+
+    speed = await test_speed(session, mirror["url"])
+
+    return domain, speed
+
+
+async def test_speed(session: AsyncSession, url: str) -> float:
     start_time = time.perf_counter()
-
-    response = curl_cffi.get(url, stream=True)
-
     download_bytes = 0
-    for chunk in response.iter_content(chunk_size=65536):
-        download_bytes += len(chunk)
 
-    end_time = time.perf_counter()
-    elapsed = end_time - start_time
+    async with session.stream("GET", url) as response:
+        response.raise_for_status()
 
-    return download_bytes / elapsed
+        async for chunk in response.aiter_content():
+            download_bytes += len(chunk)
+
+        elapsed = time.perf_counter() - start_time
+
+        return download_bytes / elapsed
 
 
-def main():
-    for mirror in get_mirror_list():
-        domain_url = tldextract.extract(mirror['url'])
-        domain = f"{domain_url.domain}.{domain_url.suffix}"
-        print(f"{domain:<20}: {humanize_bytes(test_speed(mirror['url']))}/s")
+async def do_test() -> None:
+    mirrors = get_mirror_list()
+
+    async with AsyncSession(max_clients=10) as session:
+        tasks = [
+            benchmark_one(session, mirror)
+            for mirror in mirrors
+        ]
+
+        for completed in asyncio.as_completed(tasks):
+            try:
+                domain, speed = await completed
+                print(f"{domain:<20}: {humanize_bytes(speed)}/s")
+
+            except Exception as error:
+                print(f"Benchmark failed: {error}")
+
+def main() -> None:
+    asyncio.run(do_test())
