@@ -1,0 +1,15 @@
+[mirrors.indonesia]
+urls = [
+    "https://mirror.unair.ac.id/debian/",
+    "https://kartolo.sby.datautama.net.id/debian/",
+]
+
+[mirrors.singapore]
+urls = [
+    "https://mirror.sg.gs/",
+]
+
+[mirrors.japan]
+urls = [
+    "https://ftp.jp.debian.org/debian/",
+]

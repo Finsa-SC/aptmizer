@@ -53,3 +53,4 @@ build/
 *.egg-info/
 
 # --- Proyekmu (FinSky) ---
+tests/

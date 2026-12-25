@@ -1,2 +1,1 @@
-def main() -> None:
-    print("Hello from aptmizer!")
+from .engine import main
