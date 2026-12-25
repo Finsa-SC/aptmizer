@@ -1,4 +1,5 @@
 import curl_cffi, time, tldextract
+from aptmizer.mirror import get_mirror_list
 
 def humanize_bytes(value: int | float) -> str:
     """Format a byte count using 1024-based units (KiB, MiB, GiB…)."""
@@ -19,11 +20,6 @@ def humanize_bytes(value: int | float) -> str:
     formatted = f"{n:.1f}".rstrip("0").rstrip(".")
     return f"{formatted} {units[i]}"
 
-mirrors = [
-    "http://mirror.unair.ac.id/debian/dists/stable/main/Contents-amd64.gz",
-    "http://kartolo.sby.datautama.net.id/debian/dists/stable/main/Contents-amd64.gz",
-    "https://ftp.debian.org/debian/dists/stable/main/Contents-amd64.gz"
-]
 
 def test_speed(url: str):
     start_time = time.perf_counter()
@@ -41,7 +37,7 @@ def test_speed(url: str):
 
 
 def main():
-    for url in mirrors:
-        domain_url = tldextract.extract(url)
+    for mirror in get_mirror_list():
+        domain_url = tldextract.extract(mirror['url'])
         domain = f"{domain_url.domain}.{domain_url.suffix}"
-        print(f"{domain:<20}: {humanize_bytes(test_speed(url))}/s")
+        print(f"{domain:<20}: {humanize_bytes(test_speed(mirror['url']))}/s")

@@ -1,15 +1,374 @@
-[mirrors.indonesia]
-urls = [
-    "https://mirror.unair.ac.id/debian/",
-    "https://kartolo.sby.datautama.net.id/debian/",
+# APTmizer Debian mirror catalog
+# Source: https://www.debian.org/mirror/list-full
+# Catalog scope: Asia-Pacific mirrors listed by Debian with amd64 package support.
+# URLs use HTTP because that is the access method explicitly listed by Debian.
+# A mirror being listed does not guarantee that it is currently reachable or fast.
+# APTmizer should validate each mirror at benchmark time.
+
+schema_version = 1
+
+[benchmark]
+distribution = "debian"
+architecture = "amd64"
+test_file = "dists/stable/main/Contents-amd64.gz"
+
+[regions.southeast_asia]
+name = "Southeast Asia"
+countries = [
+    "indonesia",
+    "malaysia",
+    "singapore",
+    "thailand",
+    "vietnam",
+    "cambodia",
 ]
 
-[mirrors.singapore]
-urls = [
-    "https://mirror.sg.gs/",
+[regions.east_asia]
+name = "East Asia"
+countries = [
+    "china",
+    "hong_kong",
+    "japan",
+    "south_korea",
+    "taiwan",
 ]
 
-[mirrors.japan]
-urls = [
-    "https://ftp.jp.debian.org/debian/",
+[regions.south_asia]
+name = "South Asia"
+countries = [
+    "bangladesh",
+    "india",
 ]
+
+[regions.oceania]
+name = "Oceania"
+countries = [
+    "australia",
+    "new_zealand",
+]
+
+# Global service, kept separate from country-specific mirrors.
+[global.debian_cdn]
+name = "Debian CDN"
+url = "https://deb.debian.org/debian/"
+kind = "cdn"
+
+[countries.indonesia]
+name = "Indonesia"
+region = "southeast_asia"
+
+[[countries.indonesia.mirrors]]
+name = "Universitas Airlangga"
+url = "http://mirror.unair.ac.id/debian/"
+architectures = ["amd64", "arm64", "armel", "armhf", "i386", "loong64", "mips64el", "mipsel", "ppc64el", "riscv64", "s390x"]
+
+[[countries.indonesia.mirrors]]
+name = "Datautama"
+url = "http://kartolo.sby.datautama.net.id/debian/"
+architectures = ["amd64", "arm64", "armel", "armhf", "i386", "mips64el", "mipsel", "ppc64el"]
+
+[countries.malaysia]
+name = "Malaysia"
+region = "southeast_asia"
+
+[[countries.malaysia.mirrors]]
+name = "Tuxuri"
+url = "http://debian.tuxuri.com/debian/"
+architectures = ["amd64", "arm64", "armhf", "i386"]
+
+[countries.singapore]
+name = "Singapore"
+region = "southeast_asia"
+
+[[countries.singapore.mirrors]]
+name = "SG.GS"
+url = "http://mirror.sg.gs/debian/"
+architectures = ["amd64", "arm64", "armel", "armhf", "i386", "loong64", "mips64el", "mipsel", "ppc64el", "riscv64", "s390x"]
+
+[[countries.singapore.mirrors]]
+name = "DJVG"
+url = "http://mirror.djvg.sg/debian/"
+architectures = ["amd64", "arm64", "armel", "armhf", "i386", "loong64", "mips64el", "mipsel", "ppc64el", "riscv64", "s390x"]
+
+[countries.thailand]
+name = "Thailand"
+region = "southeast_asia"
+
+[[countries.thailand.mirrors]]
+name = "Debian Club"
+url = "http://ftp.debianclub.org/debian/"
+architectures = ["amd64", "arm64", "armel", "armhf", "i386", "loong64", "mips64el", "mipsel", "ppc64el", "riscv64", "s390x"]
+
+[[countries.thailand.mirrors]]
+name = "Khon Kaen University"
+url = "http://mirror.kku.ac.th/debian/"
+architectures = ["amd64", "arm64", "armel", "armhf", "i386", "loong64", "mips64el", "mipsel", "ppc64el", "riscv64", "s390x"]
+
+[[countries.thailand.mirrors]]
+name = "Cloudforest"
+url = "http://mirrors.cloudforest.co.th/debian/"
+architectures = ["amd64", "arm64"]
+
+[countries.vietnam]
+name = "Vietnam"
+region = "southeast_asia"
+
+[[countries.vietnam.mirrors]]
+name = "XTDV"
+url = "http://debian.xtdv.net/debian/"
+architectures = ["amd64", "arm64", "armel", "armhf", "i386", "loong64", "mips64el", "mipsel", "ppc64el", "riscv64", "s390x"]
+
+[[countries.vietnam.mirrors]]
+name = "Bizfly Cloud"
+url = "http://mirror.bizflycloud.vn/debian/"
+architectures = ["amd64", "arm64", "armel", "armhf", "i386", "loong64", "mips64el", "mipsel", "ppc64el", "riscv64", "s390x"]
+
+[countries.cambodia]
+name = "Cambodia"
+region = "southeast_asia"
+
+[[countries.cambodia.mirrors]]
+name = "Sabay"
+url = "http://mirror.sabay.com.kh/debian/"
+architectures = ["amd64", "i386"]
+
+[countries.china]
+name = "China"
+region = "east_asia"
+
+[[countries.china.mirrors]]
+name = "Beijing Foreign Studies University"
+url = "http://mirrors.bfsu.edu.cn/debian/"
+architectures = ["amd64", "arm64", "armel", "armhf", "i386", "loong64", "mips64el", "mipsel", "ppc64el", "riscv64", "s390x"]
+
+[[countries.china.mirrors]]
+name = "Jilin University"
+url = "http://mirrors.jlu.edu.cn/debian/"
+architectures = ["amd64", "arm64", "armel", "armhf", "i386", "loong64", "mips64el", "mipsel", "ppc64el", "riscv64", "s390x"]
+
+[[countries.china.mirrors]]
+name = "Lanzhou University"
+url = "http://mirror.lzu.edu.cn/debian/"
+architectures = ["amd64", "arm64", "armel", "armhf", "i386", "loong64", "mips64el", "mipsel", "ppc64el", "riscv64", "s390x"]
+
+[[countries.china.mirrors]]
+name = "Nanjing University"
+url = "http://mirror.nju.edu.cn/debian/"
+architectures = ["amd64", "arm64", "armel", "armhf", "i386", "loong64", "mips64el", "mipsel", "ppc64el", "riscv64", "s390x"]
+
+[[countries.china.mirrors]]
+name = "NYIST"
+url = "http://mirror.nyist.edu.cn/debian/"
+architectures = ["amd64", "arm64", "armel", "armhf", "i386", "loong64", "mips64el", "mipsel", "ppc64el", "riscv64", "s390x"]
+
+[[countries.china.mirrors]]
+name = "Qilu University of Technology"
+url = "http://mirrors.qlu.edu.cn/debian/"
+architectures = ["amd64", "arm64", "armel", "armhf", "i386", "loong64", "mips64el", "mipsel", "ppc64el", "riscv64", "s390x"]
+
+[[countries.china.mirrors]]
+name = "Tsinghua TUNA"
+url = "http://mirrors.tuna.tsinghua.edu.cn/debian/"
+architectures = ["amd64", "arm64", "armel", "armhf", "i386", "loong64", "mips64el", "mipsel", "ppc64el", "riscv64", "s390x"]
+
+[[countries.china.mirrors]]
+name = "USTC"
+url = "http://mirrors.ustc.edu.cn/debian/"
+architectures = ["amd64", "arm64", "armel", "armhf", "i386", "loong64", "mips64el", "mipsel", "ppc64el", "riscv64", "s390x"]
+
+[[countries.china.mirrors]]
+name = "Zhejiang University"
+url = "http://mirrors.zju.edu.cn/debian/"
+architectures = ["amd64", "arm64", "armel", "armhf", "i386", "loong64", "mips64el", "mipsel", "ppc64el", "riscv64", "s390x"]
+
+[[countries.china.mirrors]]
+name = "ftp.cn.debian.org"
+url = "http://ftp.cn.debian.org/debian/"
+architectures = ["amd64", "arm64", "armel", "armhf", "i386", "loong64", "mips64el", "mipsel", "ppc64el", "riscv64", "s390x"]
+
+[countries.hong_kong]
+name = "Hong Kong"
+region = "east_asia"
+
+[[countries.hong_kong.mirrors]]
+name = "xTom Hong Kong"
+url = "http://mirror.xtom.com.hk/debian/"
+architectures = ["amd64", "arm64", "armel", "armhf", "i386", "loong64", "mips64el", "mipsel", "ppc64el", "riscv64", "s390x"]
+
+[[countries.hong_kong.mirrors]]
+name = "ftp.hk.debian.org"
+url = "http://ftp.hk.debian.org/debian/"
+architectures = ["amd64", "arm64", "armel", "armhf", "i386", "loong64", "mips64el", "mipsel", "ppc64el", "riscv64", "s390x"]
+
+[countries.japan]
+name = "Japan"
+region = "east_asia"
+
+[[countries.japan.mirrors]]
+name = "JAIST"
+url = "http://ftp.jaist.ac.jp/debian/"
+architectures = ["amd64", "arm64", "armel", "armhf", "i386", "mips64el", "mipsel", "ppc64el", "s390x"]
+
+[[countries.japan.mirrors]]
+name = "Yamagata University"
+url = "http://ftp.yz.yamagata-u.ac.jp/debian/"
+architectures = ["amd64", "arm64", "armel", "armhf", "i386", "loong64", "mips64el", "mipsel", "ppc64el", "riscv64", "s390x"]
+
+[[countries.japan.mirrors]]
+name = "Maru"
+url = "http://ftp.maru.co.jp/debian/"
+architectures = ["amd64", "arm64"]
+
+[[countries.japan.mirrors]]
+name = "xTom Japan"
+url = "http://mirrors.xtom.jp/debian/"
+architectures = ["amd64", "arm64", "armel", "armhf", "i386", "loong64", "mips64el", "mipsel", "ppc64el", "riscv64", "s390x"]
+
+[countries.south_korea]
+name = "South Korea"
+region = "east_asia"
+
+[[countries.south_korea.mirrors]]
+name = "KAIST"
+url = "http://ftp.kaist.ac.kr/debian/"
+architectures = ["amd64", "arm64", "armel", "armhf", "i386", "loong64", "mips64el", "mipsel", "ppc64el", "riscv64", "s390x"]
+
+[[countries.south_korea.mirrors]]
+name = "LANET"
+url = "http://ftp.lanet.kr/debian/"
+architectures = ["amd64", "arm64", "armel", "armhf", "i386", "loong64", "mips64el", "mipsel", "ppc64el", "riscv64", "s390x"]
+
+[[countries.south_korea.mirrors]]
+name = "ftp.kr.debian.org"
+url = "http://ftp.kr.debian.org/debian/"
+architectures = ["amd64", "arm64", "armel", "armhf", "i386", "loong64", "mips64el", "mipsel", "ppc64el", "riscv64", "s390x"]
+
+[[countries.south_korea.mirrors]]
+name = "Pangkin"
+url = "http://mirror.pangkin.com/debian/"
+architectures = ["amd64", "arm64", "armel", "armhf", "i386", "loong64", "mips64el", "mipsel", "ppc64el", "riscv64", "s390x"]
+
+[countries.taiwan]
+name = "Taiwan"
+region = "east_asia"
+
+[[countries.taiwan.mirrors]]
+name = "Blendbyte"
+url = "http://tw1.mirror.blendbyte.net/debian/"
+architectures = ["amd64", "arm64", "armel", "armhf", "i386", "loong64", "mips64el", "mipsel", "ppc64el", "riscv64", "s390x"]
+
+[[countries.taiwan.mirrors]]
+name = "ftp.tw.debian.org"
+url = "http://ftp.tw.debian.org/debian/"
+architectures = ["amd64", "arm64", "armel", "armhf", "i386", "loong64", "mips64el", "mipsel", "ppc64el", "riscv64", "s390x"]
+
+[[countries.taiwan.mirrors]]
+name = "TWDS"
+url = "http://mirror.twds.com.tw/debian/"
+architectures = ["amd64", "arm64", "armel", "armhf", "i386", "loong64", "mips64el", "mipsel", "ppc64el", "riscv64", "s390x"]
+
+[[countries.taiwan.mirrors]]
+name = "NCKU CCNS"
+url = "http://debian.ccns.ncku.edu.tw/debian/"
+architectures = ["amd64", "arm64", "armel", "armhf", "i386", "loong64", "mips64el", "mipsel", "ppc64el", "riscv64", "s390x"]
+
+[[countries.taiwan.mirrors]]
+name = "NTU CSIE"
+url = "http://debian.csie.ntu.edu.tw/debian/"
+architectures = ["amd64", "arm64", "armhf", "i386", "riscv64"]
+
+[[countries.taiwan.mirrors]]
+name = "NYCU CS"
+url = "http://debian.cs.nycu.edu.tw/debian/"
+architectures = ["amd64", "arm64", "armel", "armhf", "i386", "loong64", "mips64el", "mipsel", "ppc64el", "riscv64", "s390x"]
+
+[[countries.taiwan.mirrors]]
+name = "NCHC"
+url = "http://opensource.nchc.org.tw/debian/"
+architectures = ["amd64", "arm64", "armel", "armhf", "i386", "loong64", "mips64el", "mipsel", "ppc64el", "riscv64", "s390x"]
+
+[countries.bangladesh]
+name = "Bangladesh"
+region = "south_asia"
+
+[[countries.bangladesh.mirrors]]
+name = "XeonBD"
+url = "http://mirror.xeonbd.com/debian/"
+architectures = ["amd64", "arm64", "armel", "armhf", "i386", "loong64", "mips64el", "mipsel", "ppc64el", "riscv64", "s390x"]
+
+[[countries.bangladesh.mirrors]]
+name = "Limda"
+url = "http://mirror.limda.net/debian/"
+architectures = ["amd64", "arm64", "armel", "armhf", "i386", "loong64", "mips64el", "mipsel", "ppc64el", "riscv64", "s390x"]
+
+[countries.india]
+name = "India"
+region = "south_asia"
+
+[[countries.india.mirrors]]
+name = "NIT Calicut"
+url = "http://mirror.nitc.ac.in/debian/"
+architectures = ["amd64", "i386"]
+
+[[countries.india.mirrors]]
+name = "Mirror.net.in"
+url = "http://debian.mirror.net.in/debian/"
+architectures = ["amd64", "arm64", "armel", "armhf", "i386", "loong64", "mips64el", "mipsel", "ppc64el", "riscv64", "s390x"]
+
+[countries.australia]
+name = "Australia"
+region = "oceania"
+
+[[countries.australia.mirrors]]
+name = "Amaze"
+url = "http://mirror.amaze.com.au/debian/"
+architectures = ["amd64", "i386"]
+
+[[countries.australia.mirrors]]
+name = "OverTheWire"
+url = "http://mirror.overthewire.com.au/debian/"
+architectures = ["amd64", "arm64", "armel", "i386"]
+
+[[countries.australia.mirrors]]
+name = "Servers Australia"
+url = "http://debian.mirror.serversaustralia.com.au/debian/"
+architectures = ["amd64", "arm64", "armel", "armhf", "i386", "loong64", "mips64el", "mipsel", "ppc64el", "riscv64", "s390x"]
+
+[[countries.australia.mirrors]]
+name = "AARNet"
+url = "http://mirror.aarnet.edu.au/debian/"
+architectures = ["amd64", "arm64", "armel", "armhf", "i386", "mips64el", "mipsel", "ppc64el", "s390x"]
+
+[[countries.australia.mirrors]]
+name = "Linux Australia"
+url = "http://mirror.linux.org.au/debian/"
+architectures = ["amd64", "armel", "armhf", "hurd-i386", "i386", "ia64", "kfreebsd-amd64", "kfreebsd-i386", "mips", "mipsel", "powerpc", "s390", "s390x"]
+
+[[countries.australia.mirrors]]
+name = "xTom Australia"
+url = "http://mirrors.xtom.au/debian/"
+architectures = ["amd64", "arm64", "armel", "armhf", "i386", "loong64", "mips64el", "mipsel", "ppc64el", "riscv64", "s390x"]
+
+[[countries.australia.mirrors]]
+name = "GSL"
+url = "http://mirror.gsl.icu/debian/"
+architectures = ["amd64", "arm64", "armel", "armhf", "i386", "mips64el", "mipsel", "ppc64el", "s390x"]
+
+[[countries.australia.mirrors]]
+name = "ftp.au.debian.org"
+url = "http://ftp.au.debian.org/debian/"
+architectures = ["amd64", "armel", "armhf", "hurd-i386", "i386", "ia64", "kfreebsd-amd64", "kfreebsd-i386", "mips", "mipsel", "powerpc", "s390", "s390x"]
+
+[countries.new_zealand]
+name = "New Zealand"
+region = "oceania"
+
+[[countries.new_zealand.mirrors]]
+name = "FSMG"
+url = "http://mirror.fsmg.org.nz/debian/"
+architectures = ["amd64", "arm64", "armel", "armhf", "i386", "loong64", "mips64el", "mipsel", "ppc64el", "riscv64"]
+
+[[countries.new_zealand.mirrors]]
+name = "ftp.nz.debian.org"
+url = "http://ftp.nz.debian.org/debian/"
+architectures = ["amd64", "arm64", "armel", "armhf", "i386", "loong64", "mips64el", "mipsel", "ppc64el", "riscv64"]
