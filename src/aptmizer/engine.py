@@ -1,7 +1,8 @@
-import time, tldextract, asyncio, math
+import time, tldextract, asyncio
 
 from curl_cffi import AsyncSession, CurlOpt
 from aptmizer.mirror import get_mirror_list, get_test_url, get_config
+from aptmizer.summarize import summarize_results
 
 
 def humanize_bytes(value: int | float) -> str:
@@ -28,17 +29,36 @@ async def benchmark_one(
     session: AsyncSession,
     mirror: dict,
     test_file: str,
-):
+    iteration: int,
+) -> dict:
+
     extracted = tldextract.extract(mirror["url"])
     domain = f"{extracted.domain}.{extracted.suffix}"
 
-    test_url = get_test_url(mirror, test_file)
-    speed = await asyncio.wait_for(
-        test_speed(session, test_url),
-        timeout=15,
-    )
+    result = {
+        "domain": domain,
+        "url": mirror["url"],
+        "iteration": iteration,
+        "speed": None,
+        "status": "failed",
+        "error": None,
+    }
 
-    return domain, speed
+    try:
+        test_url = get_test_url(mirror, test_file)
+
+        speed = await asyncio.wait_for(
+            test_speed(session, test_url),
+            timeout=15,
+        )
+
+        result["speed"] = speed
+        result["status"] = "success"
+
+    except Exception as error:
+        result["error"] = str(error)
+
+    return result
 
 
 async def test_speed(session: AsyncSession, url: str) -> float:
@@ -51,15 +71,18 @@ async def test_speed(session: AsyncSession, url: str) -> float:
         async for chunk in response.aiter_content():
             download_bytes += len(chunk)
 
-        elapsed = time.perf_counter() - start_time
+    elapsed = time.perf_counter() - start_time
+    return download_bytes / elapsed
 
-        return download_bytes / elapsed
 
-
-async def do_test() -> None:
+async def do_test(
+    iterations: int = 3,
+) -> list[dict]:
     config = get_config()
     test_file = config["benchmark"]["test_file"]
     mirrors = get_mirror_list()
+
+    results = []
 
     async with AsyncSession(
         max_clients=10,
@@ -70,22 +93,33 @@ async def do_test() -> None:
         },
     ) as session:
 
-        tasks = [
-            benchmark_one(session, mirror, test_file)
-            for mirror in mirrors
-        ]
+        for iteration in range(1, iterations + 1):
+            tasks = [
+                benchmark_one(session, mirror, test_file, iteration)
+                for mirror in mirrors
+            ]
 
-        for completed in asyncio.as_completed(tasks):
-            try:
-                domain, speed = await completed
-                print(f"{domain:<20}: {humanize_bytes(speed)}/s")
+            for completed in asyncio.as_completed(tasks):
+                result = await completed
+                results.append(result)
 
-            except asyncio.TimeoutError:
-                print("Mirror marked BAD: benchmark deadline exceeded")
+                print(
+                    f"[{iteration}/{iterations}] "
+                    f"{result['domain']:<20} "
+                    f"{result['status']}"
+                )
 
-            except Exception as error:
-                print(f"Mirror marked BAD: {error}")
+    return results
 
 
 def main() -> None:
-    asyncio.run(do_test())
+    results = asyncio.run(do_test())
+
+    summary = summarize_results(results)
+
+    for rank, mirror in enumerate(summary, start=1):
+        print(
+            f"{rank:>2}. "
+            f"{mirror['url']:<45} "
+            f"{humanize_bytes(mirror['average'])}/s"
+        )
