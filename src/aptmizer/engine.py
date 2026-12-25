@@ -1,6 +1,6 @@
-import time, tldextract, asyncio
+import time, tldextract, asyncio, math
 
-from curl_cffi import AsyncSession
+from curl_cffi import AsyncSession, CurlOpt
 from aptmizer.mirror import get_mirror_list, get_test_url, get_config
 
 
@@ -33,7 +33,10 @@ async def benchmark_one(
     domain = f"{extracted.domain}.{extracted.suffix}"
 
     test_url = get_test_url(mirror, test_file)
-    speed = await test_speed(session, test_url)
+    speed = await asyncio.wait_for(
+        test_speed(session, test_url),
+        timeout=15,
+    )
 
     return domain, speed
 
@@ -58,7 +61,15 @@ async def do_test() -> None:
     test_file = config["benchmark"]["test_file"]
     mirrors = get_mirror_list()
 
-    async with AsyncSession(max_clients=10) as session:
+    async with AsyncSession(
+        max_clients=10,
+        timeout=5,
+        curl_options={
+            CurlOpt.LOW_SPEED_LIMIT: 1,
+            CurlOpt.LOW_SPEED_TIME: 10,
+        },
+    ) as session:
+
         tasks = [
             benchmark_one(session, mirror, test_file)
             for mirror in mirrors
@@ -68,8 +79,13 @@ async def do_test() -> None:
             try:
                 domain, speed = await completed
                 print(f"{domain:<20}: {humanize_bytes(speed)}/s")
+
+            except asyncio.TimeoutError:
+                print("Mirror marked BAD: benchmark deadline exceeded")
+
             except Exception as error:
-                print(f"Benchmark failed: {error}")
+                print(f"Mirror marked BAD: {error}")
+
 
 def main() -> None:
     asyncio.run(do_test())
