@@ -54,7 +54,7 @@ def get_countries(
         if region not in regions:
             raise ValueError(f"Unknown region: {region}")
 
-        selected_countries = regions[region]
+        selected_countries = regions[region].get("countries", [])
         unknown = [name for name in selected_countries if name not in countries]
         if unknown:
             raise ValueError(

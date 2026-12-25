@@ -76,11 +76,16 @@ async def test_speed(session: AsyncSession, url: str) -> float:
 
 
 async def do_test(
+    country: str | None = None,
+    region: str | None = None,
     iterations: int = 3,
 ) -> list[dict]:
     config = get_config()
     test_file = config["benchmark"]["test_file"]
-    mirrors = get_mirror_list()
+    mirrors = get_mirror_list(
+        country=country,
+        region=region,
+    )
 
     results = []
 

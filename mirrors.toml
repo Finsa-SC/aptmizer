@@ -1,6 +1,6 @@
 # APTmizer Debian mirror catalog
 # Source: https://www.debian.org/mirror/list-full
-# Catalog scope: Asia-Pacific mirrors listed by Debian with amd64 package support.
+# Catalog scope: selected worldwide Debian mirrors listed by Debian with amd64 package support.
 # URLs use HTTP because that is the access method explicitly listed by Debian.
 # A mirror being listed does not guarantee that it is currently reachable or fast.
 # APTmizer should validate each mirror at benchmark time.
@@ -45,6 +45,59 @@ name = "Oceania"
 countries = [
     "australia",
     "new_zealand",
+]
+
+[regions.western_europe]
+name = "Western Europe"
+countries = [
+    "austria",
+    "belgium",
+    "france",
+    "germany",
+    "italy",
+    "netherlands",
+    "spain",
+    "switzerland",
+    "united_kingdom",
+]
+
+[regions.northern_europe]
+name = "Northern Europe"
+countries = [
+    "finland",
+    "norway",
+    "sweden",
+]
+
+[regions.eastern_europe]
+name = "Eastern Europe"
+countries = [
+    "bulgaria",
+    "czech_republic",
+    "poland",
+]
+
+[regions.north_america]
+name = "North America"
+countries = [
+    "canada",
+    "mexico",
+    "united_states",
+]
+
+[regions.south_america]
+name = "South America"
+countries = [
+    "argentina",
+    "brazil",
+    "chile",
+    "colombia",
+]
+
+[regions.africa]
+name = "Africa"
+countries = [
+    "south_africa",
 ]
 
 # Global service, kept separate from country-specific mirrors.
@@ -372,3 +425,323 @@ architectures = ["amd64", "arm64", "armel", "armhf", "i386", "loong64", "mips64e
 name = "ftp.nz.debian.org"
 url = "http://ftp.nz.debian.org/debian/"
 architectures = ["amd64", "arm64", "armel", "armhf", "i386", "loong64", "mips64el", "mipsel", "ppc64el", "riscv64"]
+
+
+# Additional worldwide mirrors
+
+[countries.austria]
+name = "Austria"
+region = "western_europe"
+
+[[countries.austria.mirrors]]
+name = "Debian Anexia"
+url = "http://debian.anexia.at/debian/"
+architectures = ["amd64", "arm64", "armel", "armhf", "i386", "loong64", "mips64el", "mipsel", "ppc64el", "riscv64", "s390x"]
+
+[[countries.austria.mirrors]]
+name = "TU Graz"
+url = "http://ftp.tugraz.at/mirror/debian/"
+architectures = ["amd64", "arm64", "armel", "armhf", "i386", "loong64", "mips64el", "mipsel", "ppc64el", "riscv64", "s390x"]
+
+[countries.belgium]
+name = "Belgium"
+region = "western_europe"
+
+[[countries.belgium.mirrors]]
+name = "Unix-Solutions"
+url = "http://mirror.unix-solutions.be/debian/"
+architectures = ["amd64", "arm64", "armel", "armhf", "i386", "loong64", "mips64el", "mipsel", "ppc64el", "riscv64", "s390x"]
+
+[[countries.belgium.mirrors]]
+name = "ftp.be.debian.org"
+url = "http://ftp.be.debian.org/debian/"
+architectures = ["amd64", "arm64", "armel", "armhf", "i386", "loong64", "mips64el", "mipsel", "ppc64el", "riscv64", "s390x"]
+
+[countries.france]
+name = "France"
+region = "western_europe"
+
+[[countries.france.mirrors]]
+name = "Apio Systems"
+url = "http://mirror.apio-sys.fr/debian/"
+architectures = ["amd64"]
+
+[[countries.france.mirrors]]
+name = "ftp.fr.debian.org"
+url = "http://ftp.fr.debian.org/debian/"
+architectures = ["amd64", "arm64", "armel", "armhf", "i386", "loong64", "mips64el", "mipsel", "ppc64el", "riscv64", "s390x"]
+
+[countries.germany]
+name = "Germany"
+region = "western_europe"
+
+[[countries.germany.mirrors]]
+name = "23M"
+url = "http://mirror.23m.com/debian/"
+architectures = ["amd64", "arm64", "armel", "armhf", "i386", "loong64", "mips64el", "mipsel", "ppc64el", "riscv64", "s390x"]
+
+[[countries.germany.mirrors]]
+name = "FAU"
+url = "http://ftp.fau.de/debian/"
+architectures = ["amd64", "arm64", "armel", "armhf", "i386", "loong64", "mips64el", "mipsel", "ppc64el", "riscv64", "s390x"]
+
+[[countries.germany.mirrors]]
+name = "GWDG"
+url = "http://ftp.gwdg.de/debian/"
+architectures = ["amd64", "arm64", "armel", "armhf", "i386", "loong64", "mips64el", "mipsel", "ppc64el", "riscv64", "s390x"]
+
+[countries.italy]
+name = "Italy"
+region = "western_europe"
+
+[[countries.italy.mirrors]]
+name = "GARR"
+url = "http://debian.mirror.garr.it/debian/"
+architectures = ["amd64", "arm64", "armel", "armhf", "i386", "loong64", "mips64el", "mipsel", "ppc64el", "riscv64", "s390x"]
+
+[[countries.italy.mirrors]]
+name = "Linux.it"
+url = "http://ftp.linux.it/debian/"
+architectures = ["amd64", "arm64", "armel", "armhf", "i386", "loong64", "mips64el", "mipsel", "ppc64el", "riscv64", "s390x"]
+
+[countries.netherlands]
+name = "Netherlands"
+region = "western_europe"
+
+[[countries.netherlands.mirrors]]
+name = "Hostiserver"
+url = "http://mirrors.hostiserver.com/debian/"
+architectures = ["amd64", "arm64", "armel", "armhf", "i386", "loong64", "mips64el", "mipsel", "ppc64el", "riscv64", "s390x"]
+
+[[countries.netherlands.mirrors]]
+name = "TNGNET"
+url = "http://mirror.tngnet.com/debian/"
+architectures = ["amd64", "arm64", "armel", "armhf", "i386", "loong64", "mips64el", "mipsel", "ppc64el", "riscv64", "s390x"]
+
+[countries.spain]
+name = "Spain"
+region = "western_europe"
+
+[[countries.spain.mirrors]]
+name = "Caliu"
+url = "http://ftp.caliu.cat/debian/"
+architectures = ["amd64", "arm64", "armel", "armhf", "i386", "loong64", "mips64el", "mipsel", "ppc64el", "riscv64", "s390x"]
+
+[[countries.spain.mirrors]]
+name = "Raiola Networks"
+url = "http://mirror.raiolanetworks.com/debian/"
+architectures = ["amd64", "arm64", "armel", "armhf", "i386", "loong64", "mips64el", "mipsel", "ppc64el", "riscv64", "s390x"]
+
+[countries.switzerland]
+name = "Switzerland"
+region = "western_europe"
+
+[[countries.switzerland.mirrors]]
+name = "ETH Zurich"
+url = "http://debian.ethz.ch/debian/"
+architectures = ["amd64", "arm64", "armel", "armhf", "i386", "loong64", "mips64el", "mipsel", "ppc64el", "riscv64", "s390x"]
+
+[[countries.switzerland.mirrors]]
+name = "iway"
+url = "http://mirror.iway.ch/debian/"
+architectures = ["amd64", "arm64", "armel", "armhf", "i386", "loong64", "mips64el", "mipsel", "ppc64el", "riscv64", "s390x"]
+
+[countries.united_kingdom]
+name = "United Kingdom"
+region = "western_europe"
+
+[[countries.united_kingdom.mirrors]]
+name = "Coventry University Servers"
+url = "http://mirror.cov.ukservers.com/debian/"
+architectures = ["amd64", "arm64", "armel", "armhf", "i386", "loong64", "mips64el", "mipsel", "ppc64el", "riscv64", "s390x"]
+
+[[countries.united_kingdom.mirrors]]
+name = "Coreix"
+url = "http://mirrors.coreix.net/debian/"
+architectures = ["amd64", "arm64", "armel", "armhf", "i386", "loong64", "mips64el", "mipsel", "ppc64el", "riscv64", "s390x"]
+
+[[countries.united_kingdom.mirrors]]
+name = "UK Debian Mirror (ANLX)"
+url = "http://ukdebian.mirror.anlx.net/debian/"
+architectures = ["amd64", "arm64", "armel", "armhf", "i386", "loong64", "mips64el", "mipsel", "ppc64el", "riscv64", "s390x"]
+
+[countries.finland]
+name = "Finland"
+region = "northern_europe"
+
+[[countries.finland.mirrors]]
+name = "5i"
+url = "http://mirror.5i.fi/debian/"
+architectures = ["amd64", "arm64", "armel", "armhf", "i386", "loong64", "mips64el", "mipsel", "ppc64el", "riscv64", "s390x"]
+
+[[countries.finland.mirrors]]
+name = "ftp.fi.debian.org"
+url = "http://ftp.fi.debian.org/debian/"
+architectures = ["amd64", "arm64", "armel", "armhf", "i386", "loong64", "mips64el", "mipsel", "ppc64el", "riscv64", "s390x"]
+
+[countries.norway]
+name = "Norway"
+region = "northern_europe"
+
+[[countries.norway.mirrors]]
+name = "University of Oslo"
+url = "http://ftp.uio.no/debian/"
+architectures = ["amd64", "arm64", "armel", "armhf", "i386", "loong64", "mips64el", "mipsel", "ppc64el", "riscv64", "s390x"]
+
+[[countries.norway.mirrors]]
+name = "ftp.no.debian.org"
+url = "http://ftp.no.debian.org/debian/"
+architectures = ["amd64", "arm64", "armel", "armhf", "i386", "loong64", "mips64el", "mipsel", "ppc64el", "riscv64", "s390x"]
+
+[countries.sweden]
+name = "Sweden"
+region = "northern_europe"
+
+[[countries.sweden.mirrors]]
+name = "GleSYS"
+url = "http://mirrors.glesys.net/debian/"
+architectures = ["amd64", "arm64", "armel", "armhf", "i386", "loong64", "mips64el", "mipsel", "ppc64el", "riscv64", "s390x"]
+
+[[countries.sweden.mirrors]]
+name = "ftp.se.debian.org"
+url = "http://ftp.se.debian.org/debian/"
+architectures = ["amd64", "arm64", "armel", "armhf", "i386", "loong64", "mips64el", "mipsel", "ppc64el", "riscv64", "s390x"]
+
+[countries.bulgaria]
+name = "Bulgaria"
+region = "eastern_europe"
+
+[[countries.bulgaria.mirrors]]
+name = "A1 Bulgaria"
+url = "http://debian.a1.bg/debian/"
+architectures = ["amd64", "arm64", "armel", "armhf", "i386", "loong64", "mips64el", "mipsel", "ppc64el", "riscv64", "s390x"]
+
+[[countries.bulgaria.mirrors]]
+name = "Telepoint"
+url = "http://mirror.telepoint.bg/debian/"
+architectures = ["amd64", "arm64", "armel", "armhf", "i386", "loong64", "mips64el", "mipsel", "ppc64el", "riscv64", "s390x"]
+
+[countries.czech_republic]
+name = "Czech Republic"
+region = "eastern_europe"
+
+[[countries.czech_republic.mirrors]]
+name = "CVUT"
+url = "http://ftp.sh.cvut.cz/debian/"
+architectures = ["amd64", "arm64", "armel", "armhf", "i386", "loong64", "mips64el", "ppc64el", "riscv64"]
+
+[[countries.czech_republic.mirrors]]
+name = "ftp.debian.cz"
+url = "http://ftp.debian.cz/debian/"
+architectures = ["amd64", "arm64", "armel", "armhf", "i386", "loong64", "mips64el", "mipsel", "ppc64el", "riscv64", "s390x"]
+
+[countries.poland]
+name = "Poland"
+region = "eastern_europe"
+
+[[countries.poland.mirrors]]
+name = "ftp.pl.debian.org"
+url = "http://ftp.pl.debian.org/debian/"
+architectures = ["amd64", "arm64", "armel", "armhf", "i386", "loong64", "mips", "mips64el", "mipsel", "ppc64el", "riscv64", "s390x"]
+
+[[countries.poland.mirrors]]
+name = "AGH University"
+url = "http://ftp.agh.edu.pl/debian/"
+architectures = ["amd64", "arm64", "armel", "armhf", "i386", "loong64", "riscv64"]
+
+[countries.canada]
+name = "Canada"
+region = "north_america"
+
+[[countries.canada.mirrors]]
+name = "DST"
+url = "http://mirror.dst.ca/debian/"
+architectures = ["amd64", "arm64", "armel", "armhf", "i386", "loong64", "mips64el", "mipsel", "ppc64el", "riscv64", "s390x"]
+
+[[countries.canada.mirrors]]
+name = "ftp.ca.debian.org"
+url = "http://ftp.ca.debian.org/debian/"
+architectures = ["amd64", "arm64", "armel", "armhf", "i386", "loong64", "mips64el", "mipsel", "ppc64el", "riscv64", "s390x"]
+
+[countries.mexico]
+name = "Mexico"
+region = "north_america"
+
+[[countries.mexico.mirrors]]
+name = "UNAM"
+url = "http://lidsol.fi-b.unam.mx/debian/"
+architectures = ["amd64", "arm64", "armel", "armhf", "i386", "loong64", "mips64el", "mipsel", "ppc64el", "riscv64", "s390x"]
+
+[[countries.mexico.mirrors]]
+name = "VRA Networks"
+url = "http://debian.vranetworks.lat/debian/"
+architectures = ["amd64", "arm64", "armhf", "i386", "ppc64el", "riscv64"]
+
+[countries.united_states]
+name = "United States"
+region = "north_america"
+
+[[countries.united_states.mirrors]]
+name = "Tzulo"
+url = "http://mirror.tzulo.com/debian/"
+architectures = ["amd64", "arm64", "armel", "armhf", "i386", "ppc64el", "riscv64", "s390x"]
+
+[[countries.united_states.mirrors]]
+name = "xTom"
+url = "http://mirrors.xtom.com/debian/"
+architectures = ["amd64", "arm64", "armel", "armhf", "i386", "loong64", "mips64el", "mipsel", "ppc64el", "riscv64", "s390x"]
+
+[[countries.united_states.mirrors]]
+name = "0x626b"
+url = "http://mirror.0x626b.com/debian/"
+architectures = ["amd64", "arm64", "i386", "riscv64"]
+
+[countries.argentina]
+name = "Argentina"
+region = "south_america"
+
+[[countries.argentina.mirrors]]
+name = "SITSA"
+url = "http://mirror.sitsa.com.ar/debian/"
+architectures = ["amd64", "arm64", "armel", "armhf", "i386", "mips64el", "mipsel", "ppc64el", "s390x"]
+
+[countries.brazil]
+name = "Brazil"
+region = "south_america"
+
+[[countries.brazil.mirrors]]
+name = "Blue3"
+url = "http://mirror.blue3.com.br/debian/"
+architectures = ["amd64", "arm64", "armel", "armhf", "i386", "loong64", "mips64el", "mipsel", "ppc64el", "riscv64", "s390x"]
+
+[[countries.brazil.mirrors]]
+name = "RNP POP-SC"
+url = "http://debian.pop-sc.rnp.br/debian/"
+architectures = ["amd64", "arm64", "armel", "armhf", "i386", "loong64", "mips64el", "mipsel", "ppc64el", "riscv64", "s390x"]
+
+[countries.chile]
+name = "Chile"
+region = "south_america"
+
+[[countries.chile.mirrors]]
+name = "HND"
+url = "http://mirror.hnd.cl/debian/"
+architectures = ["amd64", "arm64", "armel", "armhf", "i386", "loong64", "mips64el", "mipsel", "ppc64el", "riscv64", "s390x"]
+
+[countries.colombia]
+name = "Colombia"
+region = "south_america"
+
+[[countries.colombia.mirrors]]
+name = "Eviltech"
+url = "http://mirror.eviltech.co/debian/"
+architectures = ["amd64", "arm64", "armhf", "i386", "loong64"]
+
+[countries.south_africa]
+name = "South Africa"
+region = "africa"
+
+[[countries.south_africa.mirrors]]
+name = "AS3741"
+url = "http://debian.as3741.net/debian/"
+architectures = ["amd64", "arm64", "armel", "armhf", "i386", "loong64", "mips64el", "mipsel", "ppc64el", "riscv64", "s390x"]
