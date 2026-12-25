@@ -1,8 +1,8 @@
-import curl_cffi, time, tldextract
-from curl_cffi import AsyncSession
-import asyncio
+import time, tldextract, asyncio
 
-from aptmizer.mirror import get_mirror_list
+from curl_cffi import AsyncSession
+from aptmizer.mirror import get_mirror_list, get_test_url, get_config
+
 
 def humanize_bytes(value: int | float) -> str:
     """Format a byte count using 1024-based units (KiB, MiB, GiB…)."""
@@ -24,11 +24,16 @@ def humanize_bytes(value: int | float) -> str:
     return f"{formatted} {units[i]}"
 
 
-async def benchmark_one(session: AsyncSession, mirror: dict):
+async def benchmark_one(
+    session: AsyncSession,
+    mirror: dict,
+    test_file: str,
+):
     extracted = tldextract.extract(mirror["url"])
     domain = f"{extracted.domain}.{extracted.suffix}"
 
-    speed = await test_speed(session, mirror["url"])
+    test_url = get_test_url(mirror, test_file)
+    speed = await test_speed(session, test_url)
 
     return domain, speed
 
@@ -49,11 +54,13 @@ async def test_speed(session: AsyncSession, url: str) -> float:
 
 
 async def do_test() -> None:
+    config = get_config()
+    test_file = config["benchmark"]["test_file"]
     mirrors = get_mirror_list()
 
     async with AsyncSession(max_clients=10) as session:
         tasks = [
-            benchmark_one(session, mirror)
+            benchmark_one(session, mirror, test_file)
             for mirror in mirrors
         ]
 
@@ -61,7 +68,6 @@ async def do_test() -> None:
             try:
                 domain, speed = await completed
                 print(f"{domain:<20}: {humanize_bytes(speed)}/s")
-
             except Exception as error:
                 print(f"Benchmark failed: {error}")
 

@@ -3,7 +3,7 @@ from __future__ import annotations
 import tomllib
 from pathlib import Path
 from typing import Any
-
+from urllib.parse import urljoin
 
 def get_mirror_path() -> Path:
     """Return the path to the project's mirrors.toml file."""
@@ -12,6 +12,10 @@ def get_mirror_path() -> Path:
 def normalize_mirror_url(url: str) -> str:
     """Ensure a mirror URL ends with exactly one slash."""
     return url.rstrip("/") + "/"
+
+def get_test_url(mirror: dict, test_file: str) -> str:
+    """Build the full benchmark download URL."""
+    return urljoin(mirror["url"], test_file)
 
 
 def get_config() -> dict[str, Any]:
