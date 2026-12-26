@@ -18,17 +18,24 @@ def get_test_url(mirror: dict, test_file: str) -> str:
     return urljoin(mirror["url"], test_file)
 
 
-def get_config() -> dict[str, Any]:
-    """Load and return the mirror catalog."""
-    path = get_mirror_path()
+def get_config(config_path: str | Path | None = None) -> dict[str, Any]:
+    path = (
+        Path(config_path).expanduser()
+        if config_path is not None
+        else get_mirror_path()
+    )
 
     try:
         with path.open("rb") as file:
             return tomllib.load(file)
     except FileNotFoundError as exc:
-        raise FileNotFoundError(f"Mirror catalog not found: {path}") from exc
+        raise FileNotFoundError(
+            f"Mirror catalog not found: {path}"
+        ) from exc
     except tomllib.TOMLDecodeError as exc:
-        raise ValueError(f"Invalid TOML syntax in mirror catalog: {path}") from exc
+        raise ValueError(
+            f"Invalid TOML syntax in mirror catalog: {path}"
+        ) from exc
 
 
 def get_countries(
@@ -69,16 +76,17 @@ def get_countries(
 def get_mirror_list(
     country: str | None = None,
     region: str | None = None,
-    *,
     include_global: bool = True,
-) -> list[dict[str, Any]]:
+    config_path: str | Path | None = None,
+) -> list[dict]:
     """
     Return mirror records selected by country or region.
 
     With no country or region filter, return all catalogued country mirrors
     and, by default, the global Debian CDN entry.
     """
-    config = get_config()
+
+    config = get_config(config_path)
     selected_countries = get_countries(config, country, region)
 
     mirrors: list[dict[str, Any]] = []

@@ -1,8 +1,10 @@
 import argparse
 import asyncio
 from importlib.metadata import PackageNotFoundError, version
+from pathlib import Path
 
 from aptmizer.engine import do_test, humanize_bytes
+from aptmizer.mirror import get_mirror_list
 from aptmizer.summarize import summarize_results
 from aptmizer.validate import positive_float
 
@@ -115,6 +117,20 @@ def create_parser() -> argparse.ArgumentParser:
     )
 
     parser.add_argument(
+        "--config",
+        type=Path,
+        metavar="PATH",
+        help="path to a custom TOML mirror catalog",
+    )
+
+    parser.add_argument(
+        "-l",
+        "--mirror-list",
+        action="store_true",
+        help="list all mirrors in the loaded catalog and exit",
+    )
+
+    parser.add_argument(
         "-v",
         "--verbose",
         action="store_true",
@@ -208,11 +224,36 @@ def display_results(
         )
 
 
+
+def display_mirror_list(config_path: Path | None = None) -> None:
+    """Display all mirrors from the selected catalog."""
+    mirrors = get_mirror_list(config_path=config_path)
+
+    print(f"\nAvailable mirrors: {len(mirrors)}")
+    print("=" * 90)
+
+    for index, mirror in enumerate(mirrors, start=1):
+        country = mirror.get("country_name", "Global")
+
+        print(
+            f"{index:>3}. "
+            f"{country:<22} "
+            f"{mirror['name']:<30} "
+            f"{mirror['url']}"
+        )
+
+
 def main() -> None:
     parser = create_parser()
     args = parser.parse_args()
 
     try:
+        ## Get Mirror List
+        if args.mirror_list:
+            display_mirror_list(args.config)
+            return
+
+        ## Test Mirror List
         results = asyncio.run(
             do_test(
                 country=args.country,
@@ -222,6 +263,7 @@ def main() -> None:
             )
         )
 
+        ## Show Result
         display_results(
             results,
             verbose=args.verbose,

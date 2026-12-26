@@ -1,5 +1,6 @@
 import time, tldextract, asyncio
 from collections.abc import Callable
+from pathlib import Path
 
 from curl_cffi import AsyncSession, CurlOpt
 from aptmizer.mirror import get_mirror_list, get_test_url, get_config
@@ -87,12 +88,15 @@ async def do_test(
     max_download_time: float = 15,
     request_timeout: float = 5,
     on_result: Callable[[dict], None] | None = None,
+    config_path: str | Path | None = None,
 ) -> list[dict]:
-    config = get_config()
+    config = get_config(config_path)
     test_file = config["benchmark"]["test_file"]
+
     mirrors = get_mirror_list(
         country=country,
         region=region,
+        config_path=config_path,
     )
 
     results = []
