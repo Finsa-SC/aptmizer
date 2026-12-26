@@ -14,21 +14,39 @@ from typing import Any
 from urllib.parse import urlsplit
 
 
-APT_SOURCE_DIR = Path("/etc/apt/sources.list.d")
+APT_ROOT = Path("/etc/apt")
+APT_SOURCE_DIR = APT_ROOT / "sources.list.d"
 BACKUP_DIR = Path("/var/backups/aptmizer")
 
-# Only this official Debian archive is managed in version one.
 DEBIAN_ARCHIVE = "deb.debian.org"
 DEBIAN_ARCHIVE_PATH = "/debian"
 
 
-def require_root() -> None:
-    """Ensure system configuration changes run as root."""
-    if os.geteuid() != 0:
+def require_root(apt_root: Path = APT_ROOT) -> None:
+    """Require root only when modifying the real system APT directory."""
+    if apt_root.resolve() == APT_ROOT.resolve() and os.geteuid() != 0:
         raise PermissionError(
-            "This operation requires root privileges. "
-            "Run it with sudo."
+            "Modifying system APT configuration requires root. "
+            "Run with sudo."
         )
+
+
+def discover_sources(apt_root: Path = APT_ROOT) -> list[Path]:
+    """Find supported APT source files under an APT root."""
+    source_dir = apt_root / "sources.list.d"
+
+    sources = []
+
+    if source_dir.is_dir():
+        sources.extend(source_dir.glob("*.sources"))
+        sources.extend(source_dir.glob("*.list"))
+
+    legacy_file = apt_root / "sources.list"
+
+    if legacy_file.is_file():
+        sources.append(legacy_file)
+
+    return sorted(path for path in set(sources) if path.is_file())
 
 
 def normalize_url(url: str) -> str:
@@ -45,16 +63,6 @@ def sha256_file(path: Path) -> str:
             digest.update(chunk)
 
     return digest.hexdigest()
-
-
-def discover_sources(
-    source_dir: Path = APT_SOURCE_DIR,
-) -> list[Path]:
-    """Find Deb822 source files."""
-    if not source_dir.is_dir():
-        return []
-
-    return sorted(source_dir.glob("*.sources"))
 
 
 def is_debian_archive(uri: str) -> bool:
@@ -179,6 +187,44 @@ def replace_archive_uri(
     return "".join(updated_stanzas), replacements
 
 
+def replace_list_archive_uri(
+    content: str,
+    mirror_url: str,
+) -> tuple[str, int]:
+    """Replace official Debian archive URIs in legacy .list files."""
+    mirror_url = normalize_url(mirror_url).rstrip("/")
+
+    pattern = re.compile(
+        r"^(\s*(?:deb|deb-src)\s+(?:\[[^\]]*\]\s+)?)(\S+)(.*)$"
+    )
+
+    updated_lines = []
+    replacements = 0
+
+    for line in content.splitlines(keepends=True):
+        stripped = line.lstrip()
+
+        if not stripped or stripped.startswith("#"):
+            updated_lines.append(line)
+            continue
+
+        match = pattern.match(line)
+
+        if not match:
+            updated_lines.append(line)
+            continue
+
+        prefix, uri, suffix = match.groups()
+
+        if is_debian_archive(uri):
+            uri = mirror_url
+            replacements += 1
+
+        updated_lines.append(prefix + uri + suffix)
+
+    return "".join(updated_lines), replacements
+
+
 def atomic_write(path: Path, content: bytes) -> None:
     """Write a file atomically while preserving its permissions and owner."""
     stat = path.stat()
@@ -206,9 +252,18 @@ def atomic_write(path: Path, content: bytes) -> None:
 
 def create_backup(
     files: list[Path],
-    backup_root: Path = BACKUP_DIR,
+    apt_root: Path = APT_ROOT,
+    backup_root: Path | None = None,
 ) -> Path:
-    """Back up source files and record their original checksums."""
+    """Back up source files relative to the selected APT root."""
+
+    if backup_root is None:
+        backup_root = (
+            BACKUP_DIR
+            if apt_root.resolve() == APT_ROOT.resolve()
+            else apt_root / ".aptmizer-backups"
+        )
+
     timestamp = datetime.now(timezone.utc).strftime(
         "%Y%m%dT%H%M%S%fZ"
     )
@@ -223,7 +278,7 @@ def create_backup(
 
     try:
         for source in files:
-            relative = source.relative_to(Path("/etc/apt"))
+            relative = source.relative_to(apt_root)
             destination = backup_path / relative
 
             destination.parent.mkdir(parents=True, exist_ok=True)
@@ -235,8 +290,7 @@ def create_backup(
                 "original_sha256": sha256_file(source),
             })
 
-        manifest_path = backup_path / "manifest.json"
-        manifest_path.write_text(
+        (backup_path / "manifest.json").write_text(
             json.dumps(manifest, indent=2),
             encoding="utf-8",
         )
@@ -250,11 +304,12 @@ def create_backup(
 
 def apply_mirror(
     mirror_url: str,
-    source_dir: Path = APT_SOURCE_DIR,
+    apt_root: Path = APT_ROOT,
+    backup_root: Path | None = None,
 ) -> dict[str, Any]:
     """Apply a mirror to supported Debian archive repositories."""
-    require_root()
 
+    require_root(apt_root)
     mirror_url = normalize_url(mirror_url)
 
     parsed = urlsplit(mirror_url)
@@ -267,11 +322,18 @@ def apply_mirror(
 
     changes: dict[Path, bytes] = {}
 
-    for source in discover_sources(source_dir):
+    for source in discover_sources(apt_root):
         original = source.read_bytes()
         content = original.decode("utf-8")
 
-        updated, count = replace_archive_uri(content, mirror_url)
+        if source.suffix == ".sources":
+            updated, count = replace_archive_uri(content, mirror_url)
+
+        elif source.suffix == ".list" or source.name == "sources.list":
+            updated, count = replace_list_archive_uri(content, mirror_url)
+
+        else:
+            continue
 
         if count:
             changes[source] = updated.encode("utf-8")
@@ -281,8 +343,11 @@ def apply_mirror(
             "No supported Debian archive repositories were found."
         )
 
-    # Backup all affected files before modifying any of them.
-    backup_path = create_backup(list(changes))
+    backup_path = create_backup(
+        list(changes),
+        apt_root=apt_root,
+        backup_root=backup_root,
+    )
 
     applied: list[Path] = []
 
@@ -292,9 +357,8 @@ def apply_mirror(
             applied.append(source)
 
     except Exception:
-        # Roll back files already modified during this operation.
         for source in applied:
-            relative = source.relative_to(Path("/etc/apt"))
+            relative = source.relative_to(apt_root)
             original = backup_path / relative
             atomic_write(source, original.read_bytes())
 
@@ -304,7 +368,7 @@ def apply_mirror(
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
 
     for entry in manifest["files"]:
-        source = Path("/etc/apt") / entry["path"]
+        source = apt_root / entry["path"]
         entry["applied_sha256"] = sha256_file(source)
 
     manifest_path.write_text(
@@ -320,13 +384,23 @@ def apply_mirror(
 
 
 def restore_backup(
-    backup_root: Path = BACKUP_DIR,
+    apt_root: Path = APT_ROOT,
+    backup_root: Path | None = None,
 ) -> dict[str, Any]:
     """Restore the latest backup without overwriting external changes."""
-    require_root()
+
+    require_root(apt_root)
+
+    if backup_root is None:
+        backup_root = (
+            BACKUP_DIR
+            if apt_root.resolve() == APT_ROOT.resolve()
+            else apt_root / ".aptmizer-backups"
+        )
 
     backups = sorted(
-        path for path in backup_root.iterdir()
+        path
+        for path in backup_root.iterdir()
         if path.is_dir() and (path / "manifest.json").is_file()
     ) if backup_root.exists() else []
 
@@ -334,6 +408,7 @@ def restore_backup(
         raise FileNotFoundError("No APTmizer backup was found.")
 
     backup_path = backups[-1]
+
     manifest = json.loads(
         (backup_path / "manifest.json").read_text(encoding="utf-8")
     )
@@ -341,7 +416,7 @@ def restore_backup(
     restore_items = []
 
     for entry in manifest["files"]:
-        target = Path("/etc/apt") / entry["path"]
+        target = apt_root / entry["path"]
         original = backup_path / entry["backup"]
 
         if not target.is_file() or not original.is_file():
@@ -361,30 +436,69 @@ def restore_backup(
         atomic_write(target, original.read_bytes())
 
     return {
-        "restored_files": [str(target) for target, _ in restore_items],
+        "restored_files": [
+            str(target) for target, _ in restore_items
+        ],
         "backup": str(backup_path),
     }
 
 
-def get_active_mirror(source_dir: Path = APT_SOURCE_DIR) -> list[dict[str, str]]:
-    mirrors = []
+def get_active_mirror(
+    apt_root: Path = APT_ROOT,
+) -> list[dict[str, str]]:
+    """Return configured active repository URIs."""
 
-    for source_file in discover_sources(source_dir):
-        content = source_file.read_text(encoding="utf-8")
+    active: list[dict[str, str]] = []
 
-        for stanza in parse_stanzas(content):
-            for line in stanza.splitlines():
-                stripped = line.strip()
+    for source in discover_sources(apt_root):
+        content = source.read_text(encoding="utf-8")
 
-                if not stripped.startswith("URIs:"):
+        if source.suffix == ".sources":
+            for stanza in parse_stanzas(content):
+                if re.search(
+                    r"(?im)^Enabled:[ \t]*no[ \t]*$",
+                    stanza,
+                ):
                     continue
 
-                uris = stripped.removeprefix("URIs:").split()
+                lines = stanza.splitlines()
+                reading_uris = False
 
-                for uri in uris:
-                    mirrors.append({
-                        "file": str(source_file),
-                        "uri": uri,
+                for line in lines:
+                    if re.match(r"^[A-Za-z][A-Za-z0-9-]*:", line):
+                        reading_uris = line.split(":", 1)[0].lower() == "uris"
+                        if reading_uris:
+                            value = line.split(":", 1)[1]
+                            for uri in value.split():
+                                active.append({
+                                    "file": str(source),
+                                    "uri": uri,
+                                })
+
+                    elif reading_uris and line[:1] in (" ", "\t"):
+                        for uri in line.split():
+                            active.append({
+                                "file": str(source),
+                                "uri": uri,
+                            })
+
+        elif source.suffix == ".list" or source.name == "sources.list":
+            pattern = re.compile(
+                r"^\s*(?:deb|deb-src)\s+(?:\[[^\]]*\]\s+)?(\S+)"
+            )
+
+            for line in content.splitlines():
+                stripped = line.lstrip()
+
+                if not stripped or stripped.startswith("#"):
+                    continue
+
+                match = pattern.match(line)
+
+                if match:
+                    active.append({
+                        "file": str(source),
+                        "uri": match.group(1),
                     })
 
-    return mirrors
+    return active

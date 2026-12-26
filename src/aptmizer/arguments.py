@@ -3,7 +3,7 @@ from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
 
 from aptmizer.validate import positive_float, positive_int
-
+from aptmizer.config import APT_ROOT
 
 DEFAULT_ITERATIONS = 3
 
@@ -170,26 +170,43 @@ Mirror locations:
     # Commands
     subparsers = parser.add_subparsers(dest="command")
 
-    # System APT configuration commands
-    subparsers.add_parser(
+    # APT configuration management
+
+    config_parser = subparsers.add_parser(
         "config",
-        help="show currently configured Debian archive mirrors",
+        help="Show configured APT repositories",
+    )
+    config_parser.add_argument(
+        "--apt-root",
+        type=Path,
+        default=APT_ROOT,
+        help="APT configuration root (default: /etc/apt)",
     )
 
     apply_parser = subparsers.add_parser(
         "apply",
-        help="apply a mirror to supported Debian repositories",
+        help="Apply a Debian mirror to APT sources",
     )
-
     apply_parser.add_argument(
-        "mirror_url",
-        metavar="URL",
-        help="mirror URL to apply",
+        "url",
+        help="Mirror URL",
+    )
+    apply_parser.add_argument(
+        "--apt-root",
+        type=Path,
+        default=APT_ROOT,
+        help="APT configuration root (default: /etc/apt)",
     )
 
-    subparsers.add_parser(
+    restore_parser = subparsers.add_parser(
         "restore",
-        help="restore the latest APTmizer APT configuration backup",
+        help="Restore the latest APT configuration backup",
+    )
+    restore_parser.add_argument(
+        "--apt-root",
+        type=Path,
+        default=APT_ROOT,
+        help="APT configuration root (default: /etc/apt)",
     )
 
     # APT package manager commands

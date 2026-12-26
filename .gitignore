@@ -30,7 +30,6 @@ coverage.xml
 .DS_Store
 
 # --- OS / Arch Linux / Environment ---
-# File sistem atau file konfigurasi lokal
 .directory
 Desktop.ini
 Thumbs.db
@@ -39,7 +38,6 @@ Thumbs.db
 .env.*
 
 # --- Security & Recon Files (Opsional) ---
-# Kalau kamu simpan hasil scan/recon, jangan sampai ikut ke-push!
 *.dumpcap
 *.pcap
 *.txt
@@ -54,3 +52,4 @@ build/
 
 # --- Proyekmu (FinSky) ---
 tests/
+test-apt/

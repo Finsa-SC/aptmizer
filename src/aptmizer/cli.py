@@ -8,7 +8,11 @@ from aptmizer.cache import (
     load_cache,
     save_cache,
 )
-from aptmizer.config import apply_mirror, get_active_mirror
+from aptmizer.config import (
+    apply_mirror,
+    get_active_mirror,
+    restore_backup,
+)
 from aptmizer.display import (
     display_live_result,
     display_mirror_list,
@@ -20,19 +24,33 @@ from aptmizer.mirror import get_config, get_mirror_list
 
 def handle_config_command(args) -> None:
     if args.command == "config":
-        mirrors = get_active_mirror()
+        sources = get_active_mirror(args.apt_root)
 
-        if not mirrors:
-            print("No supported Debian archive URI found.")
+        if not sources:
+            print("No active APT repositories found.")
             return
 
-        for mirror in mirrors:
-            print(f"File : {mirror['file']}")
-            print(f"URI  : {mirror['uri']}")
+        for source in sources:
+            print(f"File : {source['file']}")
+            print(f"URI  : {source['uri']}")
+            print()
 
-    elif args.command == "apply":
-        result = apply_mirror(args.mirror_url)
+        return
+
+    if args.command == "apply":
+        result = apply_mirror(
+            args.url,
+            apt_root=args.apt_root,
+        )
         print(result)
+        return
+
+    if args.command == "restore":
+        result = restore_backup(
+            apt_root=args.apt_root,
+        )
+        print(result)
+        return
 
 
 def main() -> None:
@@ -142,7 +160,7 @@ def main() -> None:
             top=args.top,
         )
 
-    except (ValueError, FileNotFoundError) as error:
+    except (ValueError, FileNotFoundError, PermissionError, RuntimeError) as error:
         parser.error(str(error))
 
 
