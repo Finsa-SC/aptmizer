@@ -4,7 +4,7 @@ from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
 
 from aptmizer.engine import do_test, humanize_bytes
-from aptmizer.mirror import get_mirror_list
+from aptmizer.mirror import get_mirror_list, get_config
 from aptmizer.summarize import summarize_results
 from aptmizer.validate import positive_float
 
@@ -126,8 +126,11 @@ def create_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "-l",
         "--mirror-list",
-        action="store_true",
-        help="list all mirrors in the loaded catalog and exit",
+        nargs="?",
+        const="all",
+        default=None,
+        metavar="LOCATION",
+        help="list mirrors from the catalog, optionally filtered by country or region",
     )
 
     parser.add_argument(
@@ -225,19 +228,40 @@ def display_results(
 
 
 
-def display_mirror_list(config_path: Path | None = None) -> None:
-    """Display all mirrors from the selected catalog."""
-    mirrors = get_mirror_list(config_path=config_path)
+def display_mirror_list(
+    location: str | None = None,
+    config_path: Path | None = None,
+) -> None:
+    config = get_config(config_path)
+
+    if location is None or location == "all":
+        mirrors = get_mirror_list(config_path=config_path)
+
+    else:
+        location = location.strip().lower()
+
+        if location in config.get("countries", {}):
+            mirrors = get_mirror_list(
+                country=location,
+                config_path=config_path,
+            )
+
+        elif location in config.get("regions", {}):
+            mirrors = get_mirror_list(
+                region=location,
+                config_path=config_path,
+            )
+
+        else:
+            raise ValueError(f"Unknown country or region: {location}")
 
     print(f"\nAvailable mirrors: {len(mirrors)}")
     print("=" * 90)
 
     for index, mirror in enumerate(mirrors, start=1):
-        country = mirror.get("country_name", "Global")
-
         print(
             f"{index:>3}. "
-            f"{country:<22} "
+            f"{mirror.get('country_name', 'Global'):<22} "
             f"{mirror['name']:<30} "
             f"{mirror['url']}"
         )
@@ -250,7 +274,10 @@ def main() -> None:
     try:
         ## Get Mirror List
         if args.mirror_list:
-            display_mirror_list(args.config)
+            display_mirror_list(
+                location=args.mirror_list,
+                config_path=args.config
+            )
             return
 
         ## Test Mirror List
