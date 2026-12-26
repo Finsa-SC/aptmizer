@@ -356,7 +356,7 @@ def main() -> None:
             exit_code = run_apt(
                 [args.command, *args.packages]
             )
-
+            raise SystemExit(exit_code)
 
         if args.mirror_list:
             display_mirror_list(
