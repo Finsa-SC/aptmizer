@@ -41,40 +41,79 @@ def create_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="aptmizer",
         description=(
-            "Discover and benchmark Debian mirrors "
+            "Discover, benchmark, and compare APT mirrors "
             "to find the fastest repositories."
         ),
         formatter_class=argparse.ArgumentDefaultsHelpFormatter,
         epilog="""Examples:
-  aptmizer
-  aptmizer --country indonesia
-  aptmizer -r southeast_asia
-  aptmizer -c japan -i 5
-  aptmizer --max-download-time 30
-  aptmizer --request-timeout 10
-  aptmizer --sort rate
-  aptmizer --sort country
-  aptmizer --verbose --sort delay
+  Benchmarking:
+    aptmizer
+    aptmizer -c indonesia
+    aptmizer -r southeast_asia
+    aptmizer -c japan -i 5
+    aptmizer --max-download-time 30 --request-timeout 8
+
+  Sorting and output:
+    aptmizer --sort rate
+    aptmizer --sort country --top 10
+    aptmizer --sort delay --verbose
+    aptmizer --sort score -n 5
+
+  Mirror catalog:
+    aptmizer --config ~/my-mirrors.toml
+    aptmizer -l
+    aptmizer -l indonesia
+    aptmizer -l southeast_asia
+    aptmizer --config custom.toml -l japan
+
+Sort methods:
+  rate       Download throughput, highest first
+  country    Country name, alphabetical order
+  score      Overall performance score, highest first
+  delay      Network latency, lowest first
+
+Mirror locations:
+  Use country or region identifiers defined in your TOML catalog.
+  Run 'aptmizer -l' to inspect available mirrors.
 """,
     )
 
-    location = parser.add_mutually_exclusive_group()
+    # Mirror selection
+    location = parser.add_argument_group("Mirror selection")
 
-    location.add_argument(
+    selection = location.add_mutually_exclusive_group()
+
+    selection.add_argument(
         "-c",
         "--country",
         metavar="COUNTRY",
         help="benchmark mirrors from a specific country",
     )
 
-    location.add_argument(
+    selection.add_argument(
         "-r",
         "--region",
         metavar="REGION",
         help="benchmark mirrors from a specific region",
     )
 
-    parser.add_argument(
+    location.add_argument(
+        "-l",
+        "--mirror-list",
+        nargs="?",
+        const="all",
+        default=None,
+        metavar="LOCATION",
+        help=(
+            "list mirrors from the catalog; optionally filter "
+            "by country or region"
+        ),
+    )
+
+    # Benchmark configuration
+    benchmark = parser.add_argument_group("Benchmark configuration")
+
+    benchmark.add_argument(
         "-i",
         "--iteration",
         type=positive_int,
@@ -83,7 +122,7 @@ def create_parser() -> argparse.ArgumentParser:
         help="number of benchmark iterations per mirror",
     )
 
-    parser.add_argument(
+    benchmark.add_argument(
         "--max-download-time",
         type=positive_float,
         default=15.0,
@@ -91,7 +130,7 @@ def create_parser() -> argparse.ArgumentParser:
         help="maximum duration allowed for one mirror download",
     )
 
-    parser.add_argument(
+    benchmark.add_argument(
         "--request-timeout",
         type=positive_float,
         default=5.0,
@@ -99,47 +138,44 @@ def create_parser() -> argparse.ArgumentParser:
         help="HTTP request timeout in seconds",
     )
 
-    parser.add_argument(
+    # Result configuration
+    output = parser.add_argument_group("Result configuration")
+
+    output.add_argument(
         "--sort",
         choices=("rate", "country", "score", "delay"),
         default="rate",
         metavar="METHOD",
-        help="sort benchmark results by the selected method",
+        help="sorting method for benchmark results",
     )
 
-    parser.add_argument(
+    output.add_argument(
         "-n",
         "--top",
         type=positive_int,
         default=None,
         metavar="N",
-        help="show only the top N mirrors in the summary",
+        help="display only the top N mirrors",
     )
 
-    parser.add_argument(
+    output.add_argument(
+        "-v",
+        "--verbose",
+        action="store_true",
+        help="stream detailed results as each mirror test completes",
+    )
+
+    # Catalog configuration
+    catalog = parser.add_argument_group("Catalog configuration")
+
+    catalog.add_argument(
         "--config",
         type=Path,
         metavar="PATH",
         help="path to a custom TOML mirror catalog",
     )
 
-    parser.add_argument(
-        "-l",
-        "--mirror-list",
-        nargs="?",
-        const="all",
-        default=None,
-        metavar="LOCATION",
-        help="list mirrors from the catalog, optionally filtered by country or region",
-    )
-
-    parser.add_argument(
-        "-v",
-        "--verbose",
-        action="store_true",
-        help="display detailed results for every mirror test",
-    )
-
+    # General
     parser.add_argument(
         "--version",
         action="version",
@@ -147,7 +183,6 @@ def create_parser() -> argparse.ArgumentParser:
     )
 
     return parser
-
 
 
 def display_live_result(result: dict) -> None:
