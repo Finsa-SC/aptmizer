@@ -1,12 +1,19 @@
 import argparse
 import asyncio
+import warnings
 from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
 
+from aptmizer.cache import (
+    load_cache,
+    is_cache_valid,
+    save_cache,
+)
 from aptmizer.engine import do_test, humanize_bytes
 from aptmizer.mirror import get_mirror_list, get_config
 from aptmizer.summarize import summarize_results
 from aptmizer.validate import positive_float
+
 
 DEFAULT_ITERATIONS = 3
 
@@ -182,6 +189,20 @@ Mirror locations:
         version=f"%(prog)s {get_version()}",
     )
 
+    benchmark.add_argument(
+        "--fresh",
+        action="store_true",
+        help="force a fresh benchmark, bypassing the cache",
+    )
+
+    benchmark.add_argument(
+        "--cache-ttl",
+        type=positive_int,
+        default=24,
+        metavar="HOURS",
+        help="cache expiration time in hours (default: 24)",
+    )
+
     return parser
 
 
@@ -307,28 +328,77 @@ def main() -> None:
     args = parser.parse_args()
 
     try:
-        ## Get Mirror List
         if args.mirror_list:
             display_mirror_list(
                 location=args.mirror_list,
-                config_path=args.config
+                config_path=args.config,
             )
             return
 
-        ## Test Mirror List
-        results = asyncio.run(
-            do_test(
-                country=args.country,
-                region=args.region,
-                iterations=args.iteration,
-                on_result=display_live_result if args.verbose else None,
-            )
+        # Load catalog and resolve selected mirrors.
+        config = get_config(args.config)
+
+        mirrors = get_mirror_list(
+            country=args.country,
+            region=args.region,
+            config_path=args.config,
         )
 
-        ## Show Result
+        benchmark_config = config.get("benchmark", {})
+
+        # Build a cache key from all settings that affect benchmark results.
+        cache_config = {
+            "country": args.country,
+            "region": args.region,
+            "iterations": args.iteration,
+            "max_download_time": args.max_download_time,
+            "request_timeout": args.request_timeout,
+            "distribution": benchmark_config.get("distribution"),
+            "architecture": benchmark_config.get("architecture"),
+            "test_file": benchmark_config.get("test_file"),
+            "mirrors": [
+                {
+                    "name": mirror["name"],
+                    "url": mirror["url"],
+                }
+                for mirror in mirrors
+            ],
+        }
+
+        # Check cache unless --fresh was supplied.
+        cache = None if args.fresh else load_cache()
+
+        if is_cache_valid(cache, cache_config):
+            print("Using cached benchmark results.")
+            results = cache["results"]
+
+        else:
+            results = asyncio.run(
+                do_test(
+                    country=args.country,
+                    region=args.region,
+                    iterations=args.iteration,
+                    max_download_time=args.max_download_time,
+                    request_timeout=args.request_timeout,
+                    config_path=args.config,
+                    on_result=display_live_result if args.verbose else None,
+                )
+            )
+
+            # Save only after the benchmark completes successfully.
+            try:
+                save_cache(
+                    results=results,
+                    configuration=cache_config,
+                    ttl=args.cache_ttl,
+                )
+                print("Benchmark results cached.")
+            except OSError as error:
+                warnings.warn(f"Could not save benchmark cache: {error}")
+
         display_results(
             results,
-            verbose=args.verbose,
+            verbose=False,
             top=args.top,
         )
 
