@@ -13,6 +13,7 @@ from aptmizer.engine import do_test, humanize_bytes
 from aptmizer.mirror import get_mirror_list, get_config
 from aptmizer.summarize import summarize_results
 from aptmizer.validate import positive_float
+from aptmizer.apt import run_apt
 
 
 DEFAULT_ITERATIONS = 3
@@ -172,6 +173,29 @@ Mirror locations:
         help="stream detailed results as each mirror test completes",
     )
 
+    # APT
+    subparsers = parser.add_subparsers(dest="command")
+
+    for command in (
+            "update",
+            "install",
+            "upgrade",
+            "full-upgrade",
+            "remove",
+            "purge",
+            "autoremove",
+    ):
+        apt_parser = subparsers.add_parser(
+            command,
+            help=f"Run apt-get {command}",
+        )
+
+        apt_parser.add_argument(
+            "packages",
+            nargs="*",
+            help="Package names or additional APT arguments",
+        )
+
     # Catalog configuration
     catalog = parser.add_argument_group("Catalog configuration")
 
@@ -328,6 +352,12 @@ def main() -> None:
     args = parser.parse_args()
 
     try:
+        if args.command:
+            exit_code = run_apt(
+                [args.command, *args.packages]
+            )
+
+
         if args.mirror_list:
             display_mirror_list(
                 location=args.mirror_list,
