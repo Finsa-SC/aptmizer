@@ -106,6 +106,15 @@ def create_parser() -> argparse.ArgumentParser:
     )
 
     parser.add_argument(
+        "-n",
+        "--top",
+        type=positive_int,
+        default=None,
+        metavar="N",
+        help="show only the top N mirrors in the summary",
+    )
+
+    parser.add_argument(
         "-v",
         "--verbose",
         action="store_true",
@@ -144,6 +153,7 @@ def display_live_result(result: dict) -> None:
 def display_results(
     results: list[dict],
     verbose: bool = False,
+    top: int | None = None,
 ) -> None:
     """Display benchmark results."""
 
@@ -169,6 +179,8 @@ def display_results(
                 print(f"    Error: {result['error']}")
 
     summary = summarize_results(results)
+    if top is not None:
+        summary = summary[:top]
 
     successful = sum(
         result["status"] == "success"
@@ -210,7 +222,11 @@ def main() -> None:
             )
         )
 
-        display_results(results, verbose=args.verbose)
+        display_results(
+            results,
+            verbose=args.verbose,
+            top=args.top,
+        )
 
     except (ValueError, FileNotFoundError) as error:
         parser.error(str(error))
