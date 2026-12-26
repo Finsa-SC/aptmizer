@@ -1,13 +1,10 @@
-
-from __future__ import annotations
-
 import argparse
 import asyncio
 from importlib.metadata import PackageNotFoundError, version
 
 from aptmizer.engine import do_test, humanize_bytes
 from aptmizer.summarize import summarize_results
-
+from aptmizer.validate import positive_float
 
 DEFAULT_ITERATIONS = 3
 
@@ -37,6 +34,7 @@ def get_version() -> str:
         return "unknown"
 
 
+
 def create_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="aptmizer",
@@ -50,7 +48,11 @@ def create_parser() -> argparse.ArgumentParser:
   aptmizer --country indonesia
   aptmizer -r southeast_asia
   aptmizer -c japan -i 5
-  aptmizer --iteration 10
+  aptmizer --max-download-time 30
+  aptmizer --request-timeout 10
+  aptmizer --sort rate
+  aptmizer --sort country
+  aptmizer --verbose --sort delay
 """,
     )
 
@@ -80,6 +82,37 @@ def create_parser() -> argparse.ArgumentParser:
     )
 
     parser.add_argument(
+        "--max-download-time",
+        type=positive_float,
+        default=15.0,
+        metavar="SECONDS",
+        help="maximum duration allowed for one mirror download",
+    )
+
+    parser.add_argument(
+        "--request-timeout",
+        type=positive_float,
+        default=5.0,
+        metavar="SECONDS",
+        help="HTTP request timeout in seconds",
+    )
+
+    parser.add_argument(
+        "--sort",
+        choices=("rate", "country", "score", "delay"),
+        default="rate",
+        metavar="METHOD",
+        help="sort benchmark results by the selected method",
+    )
+
+    parser.add_argument(
+        "-v",
+        "--verbose",
+        action="store_true",
+        help="display detailed results for every mirror test",
+    )
+
+    parser.add_argument(
         "--version",
         action="version",
         version=f"%(prog)s {get_version()}",
@@ -88,8 +121,53 @@ def create_parser() -> argparse.ArgumentParser:
     return parser
 
 
-def display_results(results: list[dict]) -> None:
-    """Display the benchmark summary."""
+
+def display_live_result(result: dict) -> None:
+    speed = (
+        f"{humanize_bytes(result['speed'])}/s"
+        if result["speed"] is not None
+        else "-"
+    )
+
+    print(
+        f"[{result['iteration']}] "
+        f"{result['url']:<45} "
+        f"{result['status']:<10} "
+        f"{speed}",
+        flush=True,
+    )
+
+    if result["error"]:
+        print(f"    Error: {result['error']}", flush=True)
+
+
+def display_results(
+    results: list[dict],
+    verbose: bool = False,
+) -> None:
+    """Display benchmark results."""
+
+    if verbose:
+        print("\nDetailed benchmark results")
+        print("=" * 70)
+
+        for result in results:
+            speed = (
+                f"{humanize_bytes(result['speed'])}/s"
+                if result["speed"] is not None
+                else "-"
+            )
+
+            print(
+                f"[{result['iteration']}] "
+                f"{result['domain']:<25} "
+                f"{result['status']:<10} "
+                f"{speed}"
+            )
+
+            if result["error"]:
+                print(f"    Error: {result['error']}")
+
     summary = summarize_results(results)
 
     successful = sum(
@@ -128,10 +206,11 @@ def main() -> None:
                 country=args.country,
                 region=args.region,
                 iterations=args.iteration,
+                on_result=display_live_result if args.verbose else None,
             )
         )
 
-        display_results(results)
+        display_results(results, verbose=args.verbose)
 
     except (ValueError, FileNotFoundError) as error:
         parser.error(str(error))

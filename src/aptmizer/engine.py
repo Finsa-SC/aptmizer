@@ -1,8 +1,8 @@
 import time, tldextract, asyncio
+from collections.abc import Callable
 
 from curl_cffi import AsyncSession, CurlOpt
 from aptmizer.mirror import get_mirror_list, get_test_url, get_config
-from aptmizer.summarize import summarize_results
 
 
 def humanize_bytes(value: int | float) -> str:
@@ -30,6 +30,7 @@ async def benchmark_one(
     mirror: dict,
     test_file: str,
     iteration: int,
+    max_download_time: float,
 ) -> dict:
 
     extracted = tldextract.extract(mirror["url"])
@@ -49,14 +50,18 @@ async def benchmark_one(
 
         speed = await asyncio.wait_for(
             test_speed(session, test_url),
-            timeout=15,
+            timeout=max_download_time,
         )
 
         result["speed"] = speed
         result["status"] = "success"
 
+
     except Exception as error:
-        result["error"] = str(error)
+
+        result["error"] = (
+            f"{type(error).__name__}: {error!r}"
+        )
 
     return result
 
@@ -79,6 +84,9 @@ async def do_test(
     country: str | None = None,
     region: str | None = None,
     iterations: int = 3,
+    max_download_time: float = 15,
+    request_timeout: float = 5,
+    on_result: Callable[[dict], None] | None = None,
 ) -> list[dict]:
     config = get_config()
     test_file = config["benchmark"]["test_file"]
@@ -90,17 +98,23 @@ async def do_test(
     results = []
 
     async with AsyncSession(
-        max_clients=10,
-        timeout=5,
-        curl_options={
-            CurlOpt.LOW_SPEED_LIMIT: 1,
-            CurlOpt.LOW_SPEED_TIME: 10,
-        },
+            max_clients=10,
+            timeout=request_timeout,
+            curl_options={
+                CurlOpt.LOW_SPEED_LIMIT: 1,
+                CurlOpt.LOW_SPEED_TIME: 20,
+            },
     ) as session:
 
         for iteration in range(1, iterations + 1):
             tasks = [
-                benchmark_one(session, mirror, test_file, iteration)
+                benchmark_one(
+                    session,
+                    mirror,
+                    test_file,
+                    iteration,
+                    max_download_time,
+                )
                 for mirror in mirrors
             ]
 
@@ -108,23 +122,7 @@ async def do_test(
                 result = await completed
                 results.append(result)
 
-                print(
-                    f"[{iteration}/{iterations}] "
-                    f"{result['domain']:<20} "
-                    f"{result['status']}"
-                )
+                if on_result is not None:
+                    on_result(result)
 
     return results
-
-
-def main() -> None:
-    results = asyncio.run(do_test())
-
-    summary = summarize_results(results)
-
-    for rank, mirror in enumerate(summary, start=1):
-        print(
-            f"{rank:>2}. "
-            f"{mirror['url']:<45} "
-            f"{humanize_bytes(mirror['average'])}/s"
-        )
