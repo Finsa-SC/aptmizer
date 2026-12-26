@@ -366,27 +366,25 @@ def restore_backup(
     }
 
 
-def get_active_mirror(
-    source_dir: Path = APT_SOURCE_DIR,
-) -> list[dict[str, str]]:
-    """Return currently configured official Debian archive URIs."""
-    active: list[dict[str, str]] = []
+def get_active_mirror(source_dir: Path = APT_SOURCE_DIR) -> list[dict[str, str]]:
+    mirrors = []
 
-    for source in discover_sources(source_dir):
-        content = source.read_text(encoding="utf-8")
+    for source_file in discover_sources(source_dir):
+        content = source_file.read_text(encoding="utf-8")
 
         for stanza in parse_stanzas(content):
-            fields = re.findall(
-                r"(?im)^URIs:[ \t]*(.*)$",
-                stanza,
-            )
+            for line in stanza.splitlines():
+                stripped = line.strip()
 
-            for field in fields:
-                for uri in field.split():
-                    if is_debian_archive(uri):
-                        active.append({
-                            "file": str(source),
-                            "uri": uri,
-                        })
+                if not stripped.startswith("URIs:"):
+                    continue
 
-    return active
+                uris = stripped.removeprefix("URIs:").split()
+
+                for uri in uris:
+                    mirrors.append({
+                        "file": str(source_file),
+                        "uri": uri,
+                    })
+
+    return mirrors
