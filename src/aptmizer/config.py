@@ -22,6 +22,10 @@ DEBIAN_ARCHIVE = "deb.debian.org"
 DEBIAN_ARCHIVE_PATH = "/debian"
 
 
+# ---------------------------------------------------------------------------
+# General utilities
+# ---------------------------------------------------------------------------
+
 def require_root(apt_root: Path = APT_ROOT) -> None:
     """Require root only when modifying the real system APT directory."""
     if apt_root.resolve() == APT_ROOT.resolve() and os.geteuid() != 0:
@@ -32,26 +36,60 @@ def require_root(apt_root: Path = APT_ROOT) -> None:
 
 
 def discover_sources(apt_root: Path = APT_ROOT) -> list[Path]:
-    """Find supported APT source files under an APT root."""
+    """Find regular APT source files under an APT root."""
     source_dir = apt_root / "sources.list.d"
+    sources: list[Path] = []
 
-    sources = []
-
-    if source_dir.is_dir():
+    if source_dir.is_dir() and not source_dir.is_symlink():
         sources.extend(source_dir.glob("*.sources"))
         sources.extend(source_dir.glob("*.list"))
 
     legacy_file = apt_root / "sources.list"
 
-    if legacy_file.is_file():
+    if legacy_file.is_file() and not legacy_file.is_symlink():
         sources.append(legacy_file)
 
-    return sorted(path for path in set(sources) if path.is_file())
+    return sorted(
+        path
+        for path in set(sources)
+        if path.is_file() and not path.is_symlink()
+    )
+
+
+def validate_repository_uri(uri: str) -> str:
+    """Validate an HTTP(S) repository URI and remove trailing slashes."""
+    if not isinstance(uri, str) or not uri or uri != uri.strip():
+        raise ValueError(
+            "Repository URI must be a non-empty, trimmed string."
+        )
+
+    if any(char.isspace() or ord(char) < 32 for char in uri):
+        raise ValueError(
+            "Repository URI contains whitespace or control characters."
+        )
+
+    try:
+        parsed = urlsplit(uri)
+        _ = parsed.port
+    except ValueError as exc:
+        raise ValueError(f"Invalid repository URI: {uri!r}") from exc
+
+    if (
+        parsed.scheme.lower() not in {"http", "https"}
+        or not parsed.hostname
+        or parsed.username is not None
+        or parsed.password is not None
+        or parsed.query
+        or parsed.fragment
+    ):
+        raise ValueError(f"Invalid HTTP(S) repository URI: {uri!r}")
+
+    return uri.rstrip("/")
 
 
 def normalize_url(url: str) -> str:
-    """Normalize a mirror URL to exactly one trailing slash."""
-    return url.strip().rstrip("/") + "/"
+    """Validate a mirror URL and ensure one trailing slash."""
+    return validate_repository_uri(url) + "/"
 
 
 def sha256_file(path: Path) -> str:
@@ -67,19 +105,120 @@ def sha256_file(path: Path) -> str:
 
 def is_debian_archive(uri: str) -> bool:
     """Check whether a URI points to Debian's main archive."""
+    if not isinstance(uri, str):
+        return False
+
     try:
         parsed = urlsplit(uri.strip())
+        _ = parsed.port
 
         return (
-            parsed.scheme in {"http", "https"}
-            and parsed.hostname == DEBIAN_ARCHIVE
+            parsed.scheme.lower() in {"http", "https"}
+            and parsed.hostname is not None
+            and parsed.hostname.lower() == DEBIAN_ARCHIVE
             and parsed.path.rstrip("/") == DEBIAN_ARCHIVE_PATH
             and parsed.username is None
             and parsed.password is None
+            and not parsed.query
+            and not parsed.fragment
         )
+
     except ValueError:
         return False
 
+
+def atomic_write(path: Path, content: bytes) -> None:
+    """Atomically replace an existing regular file."""
+    if path.is_symlink():
+        raise ValueError(f"Refusing to modify symbolic link: {path}")
+
+    if not path.is_file():
+        raise FileNotFoundError(
+            f"Expected an existing regular file: {path}"
+        )
+
+    stat = path.stat()
+    temp_path: Path | None = None
+
+    try:
+        with tempfile.NamedTemporaryFile(
+            mode="wb",
+            dir=path.parent,
+            prefix=".aptmizer-",
+            delete=False,
+        ) as file:
+            temp_path = Path(file.name)
+            file.write(content)
+            file.flush()
+            os.fsync(file.fileno())
+
+        os.chmod(temp_path, stat.st_mode & 0o7777)
+
+        if os.geteuid() == 0:
+            os.chown(temp_path, stat.st_uid, stat.st_gid)
+
+        os.replace(temp_path, path)
+
+        directory_fd = os.open(
+            path.parent,
+            os.O_RDONLY | os.O_DIRECTORY,
+        )
+
+        try:
+            os.fsync(directory_fd)
+        finally:
+            os.close(directory_fd)
+
+    finally:
+        if temp_path is not None:
+            temp_path.unlink(missing_ok=True)
+
+
+def _safe_relative_path(value: Any) -> Path:
+    """Validate a relative path supplied by a backup manifest."""
+    if not isinstance(value, str) or not value:
+        raise ValueError("Invalid path in backup manifest.")
+
+    path = Path(value)
+
+    if (
+        path.is_absolute()
+        or "\\" in value
+        or any(part in {"", ".", ".."} for part in path.parts)
+    ):
+        raise ValueError(
+            f"Unsafe path in backup manifest: {value!r}"
+        )
+
+    return path
+
+
+def _check_path_components(root: Path, relative: Path) -> Path:
+    """Reject symlinks in any component beneath a trusted root."""
+    root = root.resolve()
+    current = root
+
+    for part in relative.parts:
+        current = current / part
+
+        if current.is_symlink():
+            raise RuntimeError(
+                f"Refusing to follow symbolic link: {current}"
+            )
+
+    resolved = current.resolve(strict=False)
+
+    if not resolved.is_relative_to(root):
+        raise RuntimeError(
+            f"Path escapes its permitted directory: {relative}"
+        )
+
+    return current
+
+
+# ---------------------------------------------------------------------------
+# Deb822 source parsing
+# ---------------------------------------------------------------------------
 
 def parse_stanzas(content: str) -> list[str]:
     """Split Deb822 content into stanzas while preserving formatting."""
@@ -109,7 +248,7 @@ def replace_archive_uri(
 
     Other repositories, including security repositories, remain unchanged.
     """
-    mirror_url = normalize_url(mirror_url)
+    mirror_url = normalize_url(mirror_url).rstrip("/")
     stanzas = parse_stanzas(content)
 
     updated_stanzas: list[str] = []
@@ -117,6 +256,7 @@ def replace_archive_uri(
 
     for stanza in stanzas:
         lines = stanza.splitlines(keepends=True)
+
         uri_line_index: int | None = None
         uri_values: list[str] = []
         uri_is_folded = False
@@ -131,6 +271,7 @@ def replace_archive_uri(
                 if field.group(1).lower() == "uris":
                     uri_line_index = index
                     uri_values.extend(field.group(2).split())
+
             elif (
                 uri_line_index is not None
                 and line.strip()
@@ -171,7 +312,7 @@ def replace_archive_uri(
         prefix, value, newline = field.groups()
 
         new_values = [
-            mirror_url.rstrip("/") if is_debian_archive(uri) else uri
+            mirror_url if is_debian_archive(uri) else uri
             for uri in value.split()
         ]
 
@@ -187,6 +328,10 @@ def replace_archive_uri(
     return "".join(updated_stanzas), replacements
 
 
+# ---------------------------------------------------------------------------
+# Legacy .list source parsing
+# ---------------------------------------------------------------------------
+
 def replace_list_archive_uri(
     content: str,
     mirror_url: str,
@@ -198,7 +343,7 @@ def replace_list_archive_uri(
         r"^(\s*(?:deb|deb-src)\s+(?:\[[^\]]*\]\s+)?)(\S+)(.*)$"
     )
 
-    updated_lines = []
+    updated_lines: list[str] = []
     replacements = 0
 
     for line in content.splitlines(keepends=True):
@@ -225,51 +370,38 @@ def replace_list_archive_uri(
     return "".join(updated_lines), replacements
 
 
-def atomic_write(path: Path, content: bytes) -> None:
-    """Write a file atomically while preserving its permissions and owner."""
-    stat = path.stat()
-    temp_path: Path | None = None
-
-    try:
-        with tempfile.NamedTemporaryFile(
-            mode="wb",
-            dir=path.parent,
-            delete=False,
-        ) as file:
-            temp_path = Path(file.name)
-            file.write(content)
-            file.flush()
-            os.fsync(file.fileno())
-
-        os.chmod(temp_path, stat.st_mode & 0o7777)
-        os.chown(temp_path, stat.st_uid, stat.st_gid)
-        os.replace(temp_path, path)
-
-    finally:
-        if temp_path is not None:
-            temp_path.unlink(missing_ok=True)
-
+# ---------------------------------------------------------------------------
+# Backup management
+# ---------------------------------------------------------------------------
 
 def create_backup(
     files: list[Path],
     apt_root: Path = APT_ROOT,
     backup_root: Path | None = None,
 ) -> Path:
-    """Back up source files relative to the selected APT root."""
+    """Back up source files and record their original checksums."""
+    apt_root = apt_root.resolve()
 
     if backup_root is None:
         backup_root = (
             BACKUP_DIR
-            if apt_root.resolve() == APT_ROOT.resolve()
+            if apt_root == APT_ROOT.resolve()
             else apt_root / ".aptmizer-backups"
         )
+
+    backup_root = Path(backup_root)
+
+    if backup_root.is_symlink():
+        raise ValueError("Backup directory cannot be a symbolic link.")
+
+    backup_root.mkdir(parents=True, exist_ok=True)
 
     timestamp = datetime.now(timezone.utc).strftime(
         "%Y%m%dT%H%M%S%fZ"
     )
 
     backup_path = backup_root / timestamp
-    backup_path.mkdir(parents=True, exist_ok=False)
+    backup_path.mkdir(mode=0o700, parents=False, exist_ok=False)
 
     manifest: dict[str, Any] = {
         "created_at": datetime.now(timezone.utc).isoformat(),
@@ -278,6 +410,11 @@ def create_backup(
 
     try:
         for source in files:
+            if source.is_symlink() or not source.is_file():
+                raise ValueError(
+                    f"Refusing to back up unsafe file: {source}"
+                )
+
             relative = source.relative_to(apt_root)
             destination = backup_path / relative
 
@@ -285,15 +422,19 @@ def create_backup(
             shutil.copy2(source, destination)
 
             manifest["files"].append({
-                "path": str(relative),
-                "backup": str(relative),
+                "path": relative.as_posix(),
+                "backup": relative.as_posix(),
                 "original_sha256": sha256_file(source),
             })
 
-        (backup_path / "manifest.json").write_text(
+        manifest_file = backup_path / "manifest.json"
+
+        manifest_file.write_text(
             json.dumps(manifest, indent=2),
             encoding="utf-8",
         )
+
+        os.chmod(manifest_file, 0o600)
 
         return backup_path
 
@@ -302,40 +443,138 @@ def create_backup(
         raise
 
 
+def _load_backup_manifest(
+    backup_path: Path,
+    apt_root: Path,
+) -> dict[str, Any]:
+    """Load and validate a backup manifest before using its paths."""
+    manifest_path = backup_path / "manifest.json"
+
+    if manifest_path.is_symlink() or not manifest_path.is_file():
+        raise RuntimeError("Backup manifest is missing or unsafe.")
+
+    try:
+        manifest = json.loads(
+            manifest_path.read_text(encoding="utf-8")
+        )
+
+    except (OSError, json.JSONDecodeError) as exc:
+        raise RuntimeError(
+            "Could not read backup manifest."
+        ) from exc
+
+    if (
+        not isinstance(manifest, dict)
+        or not isinstance(manifest.get("files"), list)
+        or not manifest["files"]
+    ):
+        raise RuntimeError("Invalid backup manifest structure.")
+
+    seen: set[Path] = set()
+
+    for entry in manifest["files"]:
+        if not isinstance(entry, dict):
+            raise RuntimeError("Invalid backup manifest entry.")
+
+        relative = _safe_relative_path(entry.get("path"))
+        backup_relative = _safe_relative_path(entry.get("backup"))
+
+        if relative in seen:
+            raise RuntimeError(
+                f"Duplicate backup path: {relative}"
+            )
+
+        seen.add(relative)
+
+        target = _check_path_components(apt_root, relative)
+        original = _check_path_components(
+            backup_path,
+            backup_relative,
+        )
+
+        if not target.is_file() or not original.is_file():
+            raise RuntimeError(
+                f"Missing backup or target file: {relative}"
+            )
+
+        original_hash = entry.get("original_sha256")
+
+        if (
+            not isinstance(original_hash, str)
+            or not re.fullmatch(r"[a-fA-F0-9]{64}", original_hash)
+        ):
+            raise RuntimeError(
+                f"Invalid original checksum: {relative}"
+            )
+
+        if sha256_file(original) != original_hash:
+            raise RuntimeError(
+                f"Backup integrity check failed: {relative}"
+            )
+
+        applied_hash = entry.get("applied_sha256")
+
+        if applied_hash is not None and (
+            not isinstance(applied_hash, str)
+            or not re.fullmatch(r"[a-fA-F0-9]{64}", applied_hash)
+        ):
+            raise RuntimeError(
+                f"Invalid applied checksum: {relative}"
+            )
+
+    return manifest
+
+
+# ---------------------------------------------------------------------------
+# Apply mirror
+# ---------------------------------------------------------------------------
+
 def apply_mirror(
     mirror_url: str,
     apt_root: Path = APT_ROOT,
     backup_root: Path | None = None,
 ) -> dict[str, Any]:
-    """Apply a mirror to supported Debian archive repositories."""
-
+    """Apply a mirror with backup and rollback protection."""
     require_root(apt_root)
-    mirror_url = normalize_url(mirror_url)
+    apt_root = apt_root.resolve()
 
-    parsed = urlsplit(mirror_url)
-
-    if parsed.scheme not in {"http", "https"} or not parsed.hostname:
-        raise ValueError("Invalid mirror URL.")
-
-    if parsed.query or parsed.fragment or parsed.username:
-        raise ValueError("Mirror URL contains unsupported components.")
+    mirror_url = normalize_url(mirror_url).rstrip("/")
 
     changes: dict[Path, bytes] = {}
+    originals: dict[Path, bytes] = {}
 
     for source in discover_sources(apt_root):
-        original = source.read_bytes()
-        content = original.decode("utf-8")
+        if source.is_symlink():
+            raise ValueError(
+                f"Refusing to modify symbolic link: {source}"
+            )
+
+        try:
+            original = source.read_bytes()
+            content = original.decode("utf-8")
+
+        except UnicodeDecodeError as exc:
+            raise ValueError(
+                f"APT source file is not valid UTF-8: {source}"
+            ) from exc
 
         if source.suffix == ".sources":
-            updated, count = replace_archive_uri(content, mirror_url)
+            updated, count = replace_archive_uri(
+                content,
+                mirror_url,
+            )
 
         elif source.suffix == ".list" or source.name == "sources.list":
-            updated, count = replace_list_archive_uri(content, mirror_url)
+            updated, count = replace_list_archive_uri(
+                content,
+                mirror_url,
+            )
 
         else:
             continue
 
         if count:
+            originals[source] = original
             changes[source] = updated.encode("utf-8")
 
     if not changes:
@@ -349,32 +588,52 @@ def apply_mirror(
         backup_root=backup_root,
     )
 
-    applied: list[Path] = []
+    manifest_path = backup_path / "manifest.json"
+    attempted: list[Path] = []
 
     try:
         for source, content in changes.items():
+            # Record before writing, in case the operation fails
+            # after the replacement has already happened.
+            attempted.append(source)
             atomic_write(source, content)
-            applied.append(source)
 
-    except Exception:
-        for source in applied:
-            relative = source.relative_to(apt_root)
-            original = backup_path / relative
-            atomic_write(source, original.read_bytes())
+        manifest = json.loads(
+            manifest_path.read_text(encoding="utf-8")
+        )
 
+        for entry in manifest["files"]:
+            relative = _safe_relative_path(entry["path"])
+            source = _check_path_components(apt_root, relative)
+
+            entry["applied_sha256"] = sha256_file(source)
+
+        atomic_write(
+            manifest_path,
+            json.dumps(manifest, indent=2).encode("utf-8"),
+        )
+
+    except Exception as exc:
+        rollback_errors: list[str] = []
+
+        for source in reversed(attempted):
+            try:
+                atomic_write(source, originals[source])
+
+            except Exception as rollback_error:
+                rollback_errors.append(
+                    f"{source}: {rollback_error}"
+                )
+
+        if rollback_errors:
+            raise RuntimeError(
+                "Mirror application failed and rollback was incomplete: "
+                + "; ".join(rollback_errors)
+                + f". Backup retained at: {backup_path}"
+            ) from exc
+
+        shutil.rmtree(backup_path, ignore_errors=True)
         raise
-
-    manifest_path = backup_path / "manifest.json"
-    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-
-    for entry in manifest["files"]:
-        source = apt_root / entry["path"]
-        entry["applied_sha256"] = sha256_file(source)
-
-    manifest_path.write_text(
-        json.dumps(manifest, indent=2),
-        encoding="utf-8",
-    )
 
     return {
         "mirror": mirror_url,
@@ -383,48 +642,76 @@ def apply_mirror(
     }
 
 
+# ---------------------------------------------------------------------------
+# Restore backup
+# ---------------------------------------------------------------------------
+
 def restore_backup(
     apt_root: Path = APT_ROOT,
     backup_root: Path | None = None,
 ) -> dict[str, Any]:
     """Restore the latest backup without overwriting external changes."""
-
     require_root(apt_root)
+    apt_root = apt_root.resolve()
 
     if backup_root is None:
         backup_root = (
             BACKUP_DIR
-            if apt_root.resolve() == APT_ROOT.resolve()
+            if apt_root == APT_ROOT.resolve()
             else apt_root / ".aptmizer-backups"
+        )
+
+    backup_root = Path(backup_root)
+
+    if backup_root.is_symlink() or not backup_root.is_dir():
+        raise FileNotFoundError(
+            "No safe APTmizer backup directory was found."
         )
 
     backups = sorted(
         path
         for path in backup_root.iterdir()
-        if path.is_dir() and (path / "manifest.json").is_file()
-    ) if backup_root.exists() else []
+        if (
+            path.is_dir()
+            and not path.is_symlink()
+            and (path / "manifest.json").is_file()
+            and not (path / "manifest.json").is_symlink()
+        )
+    )
 
     if not backups:
-        raise FileNotFoundError("No APTmizer backup was found.")
+        raise FileNotFoundError(
+            "No APTmizer backup was found."
+        )
 
     backup_path = backups[-1]
 
-    manifest = json.loads(
-        (backup_path / "manifest.json").read_text(encoding="utf-8")
+    manifest = _load_backup_manifest(
+        backup_path,
+        apt_root,
     )
 
-    restore_items = []
+    restore_items: list[tuple[Path, Path]] = []
 
+    # Validate every file before modifying any file.
     for entry in manifest["files"]:
-        target = apt_root / entry["path"]
-        original = backup_path / entry["backup"]
+        relative = _safe_relative_path(entry["path"])
+        backup_relative = _safe_relative_path(entry["backup"])
 
-        if not target.is_file() or not original.is_file():
+        target = _check_path_components(apt_root, relative)
+        original = _check_path_components(
+            backup_path,
+            backup_relative,
+        )
+
+        applied_hash = entry.get("applied_sha256")
+
+        if not applied_hash:
             raise RuntimeError(
-                f"Cannot safely restore missing file: {target}"
+                f"Backup has no completed-application checksum: {relative}"
             )
 
-        if sha256_file(target) != entry.get("applied_sha256"):
+        if sha256_file(target) != applied_hash:
             raise RuntimeError(
                 f"{target} changed after APTmizer applied its mirror. "
                 "Refusing to overwrite external changes."
@@ -432,22 +719,55 @@ def restore_backup(
 
         restore_items.append((target, original))
 
-    for target, original in restore_items:
-        atomic_write(target, original.read_bytes())
+    before_restore = {
+        target: target.read_bytes()
+        for target, _ in restore_items
+    }
+
+    try:
+        for target, original in restore_items:
+            atomic_write(
+                target,
+                original.read_bytes(),
+            )
+
+    except Exception as exc:
+        rollback_errors: list[str] = []
+
+        for target, content in reversed(list(before_restore.items())):
+            try:
+                atomic_write(target, content)
+
+            except Exception as rollback_error:
+                rollback_errors.append(
+                    f"{target}: {rollback_error}"
+                )
+
+        if rollback_errors:
+            raise RuntimeError(
+                "Restore failed and rollback was incomplete: "
+                + "; ".join(rollback_errors)
+            ) from exc
+
+        raise
 
     return {
         "restored_files": [
-            str(target) for target, _ in restore_items
+            str(target)
+            for target, _ in restore_items
         ],
         "backup": str(backup_path),
     }
 
 
+# ---------------------------------------------------------------------------
+# Inspect active repositories
+# ---------------------------------------------------------------------------
+
 def get_active_mirror(
     apt_root: Path = APT_ROOT,
 ) -> list[dict[str, str]]:
     """Return configured active repository URIs."""
-
     active: list[dict[str, str]] = []
 
     for source in discover_sources(apt_root):
@@ -465,10 +785,17 @@ def get_active_mirror(
                 reading_uris = False
 
                 for line in lines:
-                    if re.match(r"^[A-Za-z][A-Za-z0-9-]*:", line):
-                        reading_uris = line.split(":", 1)[0].lower() == "uris"
+                    if re.match(
+                        r"^[A-Za-z][A-Za-z0-9-]*:",
+                        line,
+                    ):
+                        reading_uris = (
+                            line.split(":", 1)[0].lower() == "uris"
+                        )
+
                         if reading_uris:
                             value = line.split(":", 1)[1]
+
                             for uri in value.split():
                                 active.append({
                                     "file": str(source),
@@ -504,11 +831,18 @@ def get_active_mirror(
     return active
 
 
-def validate_source_config(source_config: dict[str, Any]) -> dict[str, Any]:
-    """Validate and normalize the repository-generation configuration."""
+# ---------------------------------------------------------------------------
+# Source configuration validation
+# ---------------------------------------------------------------------------
 
+def validate_source_config(
+    source_config: dict[str, Any],
+) -> dict[str, Any]:
+    """Validate and normalize repository-generation configuration."""
     if not isinstance(source_config, dict):
-        raise ValueError("Missing [sources] configuration in mirrors.toml.")
+        raise ValueError(
+            "Missing [sources] configuration."
+        )
 
     types = source_config.get("types", ["deb"])
     suites = source_config.get("suites")
@@ -517,24 +851,34 @@ def validate_source_config(source_config: dict[str, Any]) -> dict[str, Any]:
     security_suite = source_config.get("security_suite")
     signed_by = source_config.get("signed_by")
 
-    if not isinstance(types, list) or not types:
-        raise ValueError("'sources.types' must be a non-empty list.")
+    if (
+        not isinstance(types, list)
+        or not types
+        or any(not isinstance(item, str) for item in types)
+        or any(item not in {"deb", "deb-src"} for item in types)
+    ):
+        raise ValueError(
+            "'sources.types' must contain 'deb' or 'deb-src'."
+        )
 
-    if any(item not in {"deb", "deb-src"} for item in types):
-        raise ValueError("Repository types must be 'deb' or 'deb-src'.")
+    if len(set(types)) != len(types):
+        raise ValueError(
+            "'sources.types' contains duplicate entries."
+        )
 
-    if not isinstance(suites, list) or not suites:
-        raise ValueError("'sources.suites' must be a non-empty list.")
-
-    if not isinstance(components, list) or not components:
-        raise ValueError("'sources.components' must be a non-empty list.")
-
-    token_pattern = re.compile(r"^[A-Za-z0-9][A-Za-z0-9.+:_-]*$")
+    token_pattern = re.compile(
+        r"^[A-Za-z0-9][A-Za-z0-9.+:_-]*$"
+    )
 
     for field_name, values in (
         ("suites", suites),
         ("components", components),
     ):
+        if not isinstance(values, list) or not values:
+            raise ValueError(
+                f"'sources.{field_name}' must be a non-empty list."
+            )
+
         if any(
             not isinstance(value, str)
             or not token_pattern.fullmatch(value)
@@ -544,25 +888,41 @@ def validate_source_config(source_config: dict[str, Any]) -> dict[str, Any]:
                 f"Invalid value in 'sources.{field_name}'."
             )
 
-    if bool(security_uri) != bool(security_suite):
+        if len(set(values)) != len(values):
+            raise ValueError(
+                f"'sources.{field_name}' contains duplicate entries."
+            )
+
+    if (security_uri is None) != (security_suite is None):
         raise ValueError(
-            "'security_uri' and 'security_suite' must be configured together."
+            "'security_uri' and 'security_suite' "
+            "must be configured together."
         )
 
-    if security_suite is not None:
+    if security_uri is not None:
+        security_uri = validate_repository_uri(security_uri)
+
         if (
             not isinstance(security_suite, str)
             or not token_pattern.fullmatch(security_suite)
         ):
-            raise ValueError("Invalid 'sources.security_suite'.")
+            raise ValueError(
+                "Invalid 'sources.security_suite'."
+            )
 
     if signed_by is not None:
         if (
             not isinstance(signed_by, str)
-            or not signed_by.strip()
-            or any(char.isspace() for char in signed_by)
+            or not signed_by
+            or signed_by != signed_by.strip()
+            or any(
+                char.isspace() or ord(char) < 32
+                for char in signed_by
+            )
         ):
-            raise ValueError("Invalid 'sources.signed_by'.")
+            raise ValueError(
+                "Invalid 'sources.signed_by'."
+            )
 
     return {
         "types": types,
@@ -574,29 +934,9 @@ def validate_source_config(source_config: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def validate_repository_uri(uri: str) -> str:
-    """Validate a repository URI and remove its trailing slash."""
-
-    if not isinstance(uri, str):
-        raise ValueError("Repository URI must be a string.")
-
-    try:
-        parsed = urlsplit(uri.strip())
-    except ValueError as exc:
-        raise ValueError(f"Invalid repository URI: {uri}") from exc
-
-    if (
-        parsed.scheme not in {"http", "https"}
-        or not parsed.hostname
-        or parsed.username is not None
-        or parsed.password is not None
-        or parsed.query
-        or parsed.fragment
-    ):
-        raise ValueError(f"Invalid repository URI: {uri}")
-
-    return uri.strip().rstrip("/")
-
+# ---------------------------------------------------------------------------
+# Generate APT source configuration
+# ---------------------------------------------------------------------------
 
 def generate_sources(
     mirror_url: str,
@@ -604,7 +944,6 @@ def generate_sources(
     extension: str = ".sources",
 ) -> str:
     """Generate a standalone APT source configuration."""
-
     extension = extension.lower()
 
     if extension not in {".list", ".sources"}:
@@ -617,9 +956,6 @@ def generate_sources(
     mirror_url = validate_repository_uri(mirror_url)
 
     security_uri = settings["security_uri"]
-    if security_uri:
-        security_uri = validate_repository_uri(security_uri)
-
     types = settings["types"]
     suites = settings["suites"]
     components = settings["components"]
@@ -627,9 +963,12 @@ def generate_sources(
     signed_by = settings["signed_by"]
 
     if extension == ".sources":
-        stanzas = []
+        stanzas: list[str] = []
 
-        def create_stanza(uri: str, repository_suites: list[str]) -> str:
+        def create_stanza(
+            uri: str,
+            repository_suites: list[str],
+        ) -> str:
             lines = [
                 f"Types: {' '.join(types)}",
                 f"URIs: {uri}",
@@ -642,17 +981,22 @@ def generate_sources(
 
             return "\n".join(lines)
 
-        stanzas.append(create_stanza(mirror_url, suites))
+        stanzas.append(
+            create_stanza(mirror_url, suites)
+        )
 
         if security_uri:
             stanzas.append(
-                create_stanza(security_uri, [security_suite])
+                create_stanza(
+                    security_uri,
+                    [security_suite],
+                )
             )
 
         return "\n\n".join(stanzas) + "\n"
 
     # Legacy one-line .list format.
-    lines = []
+    lines: list[str] = []
 
     options = (
         f"[signed-by={signed_by}] "
@@ -677,6 +1021,10 @@ def generate_sources(
     return "\n".join(lines) + "\n"
 
 
+# ---------------------------------------------------------------------------
+# Save generated APT source configuration
+# ---------------------------------------------------------------------------
+
 def save_sources(
     mirror_url: str,
     output_path: str | Path,
@@ -684,7 +1032,6 @@ def save_sources(
     force: bool = False,
 ) -> Path:
     """Generate and atomically save an APT source configuration."""
-
     output_path = Path(output_path).expanduser()
 
     if output_path.suffix.lower() not in {".list", ".sources"}:
@@ -693,15 +1040,20 @@ def save_sources(
         )
 
     if output_path.is_symlink():
-        raise ValueError("Refusing to write to a symbolic link.")
+        raise ValueError(
+            "Refusing to write to a symbolic link."
+        )
 
     if output_path.exists():
-        if output_path.is_dir():
-            raise ValueError("Output path must be a file, not a directory.")
+        if not output_path.is_file():
+            raise ValueError(
+                "Output path must be a regular file."
+            )
 
         if not force:
             raise FileExistsError(
-                f"{output_path} already exists. Use --force to overwrite it."
+                f"{output_path} already exists. "
+                "Use --force to overwrite it."
             )
 
     content = generate_sources(
@@ -710,15 +1062,24 @@ def save_sources(
         extension=output_path.suffix,
     )
 
-    output_path.parent.mkdir(parents=True, exist_ok=True)
+    output_path.parent.mkdir(
+        parents=True,
+        exist_ok=True,
+    )
 
-    temp_path = None
+    if output_path.parent.is_symlink():
+        raise ValueError(
+            "Output directory cannot be a symbolic link."
+        )
+
+    temp_path: Path | None = None
 
     try:
         with tempfile.NamedTemporaryFile(
             mode="w",
             encoding="utf-8",
             dir=output_path.parent,
+            prefix=".aptmizer-",
             delete=False,
         ) as file:
             temp_path = Path(file.name)
@@ -727,7 +1088,26 @@ def save_sources(
             os.fsync(file.fileno())
 
         os.chmod(temp_path, 0o644)
-        os.replace(temp_path, output_path)
+
+        if force:
+            os.replace(temp_path, output_path)
+            temp_path = None
+
+        else:
+            # Atomic no-overwrite operation.
+            os.link(temp_path, output_path)
+            temp_path.unlink()
+            temp_path = None
+
+        directory_fd = os.open(
+            output_path.parent,
+            os.O_RDONLY | os.O_DIRECTORY,
+        )
+
+        try:
+            os.fsync(directory_fd)
+        finally:
+            os.close(directory_fd)
 
     finally:
         if temp_path is not None:
