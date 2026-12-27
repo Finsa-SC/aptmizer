@@ -1,6 +1,6 @@
 [project]
 name = "aptmizer"
-version = "0.2.0"
+version = "0.3.0"
 description = "A lightweight asynchronous mirror discovery and benchmarking tool for Debian-based distributions."
 readme = "README.md"
 authors = [
