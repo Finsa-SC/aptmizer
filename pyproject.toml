@@ -1,6 +1,6 @@
 [project]
 name = "aptmizer"
-version = "0.1.0"
+version = "0.2.0"
 description = "A lightweight asynchronous mirror discovery and benchmarking tool for Debian-based distributions."
 readme = "README.md"
 authors = [
@@ -24,3 +24,8 @@ build-backend = "uv_build"
 dev = [
     "pytest>=9.2.0",
 ]
+
+[project.urls]
+Homepage = "https://github.com/Finsa-SC/aptmizer"
+Repository = "https://github.com/Finsa-SC/aptmizer"
+Issues = "https://github.com/Finsa-SC/aptmizer/issues"
