@@ -507,8 +507,10 @@ If you encounter an issue, please include:
 When reporting benchmark problems, including your country or region and whether the results came from a fresh benchmark can also help.
 
 ## License
+MIT - See [LICENSE](LICENSE) file for details
 
-[Add your chosen open-source license here.]
+## Author
+[Finsa-SC](https://github.com/Finsa-SC)
 
 ---
 

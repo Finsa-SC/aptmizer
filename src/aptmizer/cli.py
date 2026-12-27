@@ -58,6 +58,9 @@ def main() -> None:
     parser = create_parser()
     args = parser.parse_args()
 
+    if args.force and not args.save:
+        parser.error("--force can only be used with --save.")
+
     try:
         # APTmizer configuration commands
         if args.command in {"config", "apply", "restore"}:
@@ -124,9 +127,6 @@ def main() -> None:
 
         else:
             # Run the asynchronous benchmark.
-            if args.force and not args.save:
-                raise ValueError("--force can only be used with --save.")
-
             results = asyncio.run(
                 do_test(
                     country=args.country,
