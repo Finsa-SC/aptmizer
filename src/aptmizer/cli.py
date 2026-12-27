@@ -94,7 +94,7 @@ def main() -> None:
         mirrors = get_mirror_list(
             country=args.country,
             region=args.region,
-            config_path=args.config,
+            config=config,
         )
 
         benchmark_config = config.get("benchmark", {})
