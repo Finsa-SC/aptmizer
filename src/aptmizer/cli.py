@@ -1,270 +1,57 @@
-import argparse
 import asyncio
-from importlib.metadata import PackageNotFoundError, version
-from pathlib import Path
+import warnings
 
-from aptmizer.engine import do_test, humanize_bytes
-from aptmizer.mirror import get_mirror_list, get_config
+from aptmizer.arguments import create_parser
+from aptmizer.apt import run_apt
+from aptmizer.cache import (
+    is_cache_valid,
+    load_cache,
+    save_cache,
+)
+from aptmizer.config import (
+    apply_mirror,
+    get_active_mirror,
+    restore_backup, save_sources,
+)
+from aptmizer.display import (
+    display_live_result,
+    display_mirror_list,
+    display_results,
+)
+from aptmizer.engine import do_test
+from aptmizer.mirror import get_config, get_mirror_list
 from aptmizer.summarize import summarize_results
-from aptmizer.validate import positive_float
-
-DEFAULT_ITERATIONS = 3
 
 
-def positive_int(value: str) -> int:
-    """Accept positive integers only."""
-    try:
-        number = int(value)
-    except ValueError:
-        raise argparse.ArgumentTypeError(
-            f"invalid integer value: {value!r}"
-        )
+def handle_config_command(args) -> None:
+    if args.command == "config":
+        sources = get_active_mirror(args.apt_root)
 
-    if number < 1:
-        raise argparse.ArgumentTypeError(
-            "value must be greater than zero"
-        )
+        if not sources:
+            print("No active APT repositories found.")
+            return
 
-    return number
+        for source in sources:
+            print(f"File : {source['file']}")
+            print(f"URI  : {source['uri']}")
+            print()
 
-
-def get_version() -> str:
-    """Return the installed package version."""
-    try:
-        return version("aptmizer")
-    except PackageNotFoundError:
-        return "unknown"
-
-
-
-def create_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(
-        prog="aptmizer",
-        description=(
-            "Discover and benchmark Debian mirrors "
-            "to find the fastest repositories."
-        ),
-        formatter_class=argparse.ArgumentDefaultsHelpFormatter,
-        epilog="""Examples:
-  aptmizer
-  aptmizer --country indonesia
-  aptmizer -r southeast_asia
-  aptmizer -c japan -i 5
-  aptmizer --max-download-time 30
-  aptmizer --request-timeout 10
-  aptmizer --sort rate
-  aptmizer --sort country
-  aptmizer --verbose --sort delay
-""",
-    )
-
-    location = parser.add_mutually_exclusive_group()
-
-    location.add_argument(
-        "-c",
-        "--country",
-        metavar="COUNTRY",
-        help="benchmark mirrors from a specific country",
-    )
-
-    location.add_argument(
-        "-r",
-        "--region",
-        metavar="REGION",
-        help="benchmark mirrors from a specific region",
-    )
-
-    parser.add_argument(
-        "-i",
-        "--iteration",
-        type=positive_int,
-        default=DEFAULT_ITERATIONS,
-        metavar="N",
-        help="number of benchmark iterations per mirror",
-    )
-
-    parser.add_argument(
-        "--max-download-time",
-        type=positive_float,
-        default=15.0,
-        metavar="SECONDS",
-        help="maximum duration allowed for one mirror download",
-    )
-
-    parser.add_argument(
-        "--request-timeout",
-        type=positive_float,
-        default=5.0,
-        metavar="SECONDS",
-        help="HTTP request timeout in seconds",
-    )
-
-    parser.add_argument(
-        "--sort",
-        choices=("rate", "country", "score", "delay"),
-        default="rate",
-        metavar="METHOD",
-        help="sort benchmark results by the selected method",
-    )
-
-    parser.add_argument(
-        "-n",
-        "--top",
-        type=positive_int,
-        default=None,
-        metavar="N",
-        help="show only the top N mirrors in the summary",
-    )
-
-    parser.add_argument(
-        "--config",
-        type=Path,
-        metavar="PATH",
-        help="path to a custom TOML mirror catalog",
-    )
-
-    parser.add_argument(
-        "-l",
-        "--mirror-list",
-        nargs="?",
-        const="all",
-        default=None,
-        metavar="LOCATION",
-        help="list mirrors from the catalog, optionally filtered by country or region",
-    )
-
-    parser.add_argument(
-        "-v",
-        "--verbose",
-        action="store_true",
-        help="display detailed results for every mirror test",
-    )
-
-    parser.add_argument(
-        "--version",
-        action="version",
-        version=f"%(prog)s {get_version()}",
-    )
-
-    return parser
-
-
-
-def display_live_result(result: dict) -> None:
-    speed = (
-        f"{humanize_bytes(result['speed'])}/s"
-        if result["speed"] is not None
-        else "-"
-    )
-
-    print(
-        f"[{result['iteration']}] "
-        f"{result['url']:<45} "
-        f"{result['status']:<10} "
-        f"{speed}",
-        flush=True,
-    )
-
-    if result["error"]:
-        print(f"    Error: {result['error']}", flush=True)
-
-
-def display_results(
-    results: list[dict],
-    verbose: bool = False,
-    top: int | None = None,
-) -> None:
-    """Display benchmark results."""
-
-    if verbose:
-        print("\nDetailed benchmark results")
-        print("=" * 70)
-
-        for result in results:
-            speed = (
-                f"{humanize_bytes(result['speed'])}/s"
-                if result["speed"] is not None
-                else "-"
-            )
-
-            print(
-                f"[{result['iteration']}] "
-                f"{result['domain']:<25} "
-                f"{result['status']:<10} "
-                f"{speed}"
-            )
-
-            if result["error"]:
-                print(f"    Error: {result['error']}")
-
-    summary = summarize_results(results)
-    if top is not None:
-        summary = summary[:top]
-
-    successful = sum(
-        result["status"] == "success"
-        for result in results
-    )
-    failed = len(results) - successful
-
-    print("\nBenchmark summary")
-    print("=" * 60)
-    print(f"Successful tests : {successful}")
-    print(f"Failed tests     : {failed}")
-
-    if not summary:
-        print("\nNo mirrors produced a successful benchmark.")
         return
 
-    print("\nFastest mirrors")
-    print("-" * 60)
-
-    for rank, mirror in enumerate(summary, start=1):
-        print(
-            f"{rank:>2}. "
-            f"{mirror['url']:<45} "
-            f"{humanize_bytes(mirror['average'])}/s"
+    if args.command == "apply":
+        result = apply_mirror(
+            args.url,
+            apt_root=args.apt_root,
         )
+        print(result)
+        return
 
-
-
-def display_mirror_list(
-    location: str | None = None,
-    config_path: Path | None = None,
-) -> None:
-    config = get_config(config_path)
-
-    if location is None or location == "all":
-        mirrors = get_mirror_list(config_path=config_path)
-
-    else:
-        location = location.strip().lower()
-
-        if location in config.get("countries", {}):
-            mirrors = get_mirror_list(
-                country=location,
-                config_path=config_path,
-            )
-
-        elif location in config.get("regions", {}):
-            mirrors = get_mirror_list(
-                region=location,
-                config_path=config_path,
-            )
-
-        else:
-            raise ValueError(f"Unknown country or region: {location}")
-
-    print(f"\nAvailable mirrors: {len(mirrors)}")
-    print("=" * 90)
-
-    for index, mirror in enumerate(mirrors, start=1):
-        print(
-            f"{index:>3}. "
-            f"{mirror.get('country_name', 'Global'):<22} "
-            f"{mirror['name']:<30} "
-            f"{mirror['url']}"
+    if args.command == "restore":
+        result = restore_backup(
+            apt_root=args.apt_root,
         )
+        print(result)
+        return
 
 
 def main() -> None:
@@ -272,32 +59,140 @@ def main() -> None:
     args = parser.parse_args()
 
     try:
-        ## Get Mirror List
-        if args.mirror_list:
+        # APTmizer configuration commands
+        if args.command in {"config", "apply", "restore"}:
+            handle_config_command(args)
+            return
+
+        # APT package manager commands
+        if args.command in {
+            "update",
+            "install",
+            "upgrade",
+            "full-upgrade",
+            "remove",
+            "purge",
+            "autoremove",
+        }:
+            exit_code = run_apt([args.command, *args.packages])
+            raise SystemExit(exit_code)
+
+        # Mirror catalog listing
+        if args.mirror_list is not None:
             display_mirror_list(
                 location=args.mirror_list,
-                config_path=args.config
+                config_path=args.config,
             )
             return
 
-        ## Test Mirror List
-        results = asyncio.run(
-            do_test(
-                country=args.country,
-                region=args.region,
-                iterations=args.iteration,
-                on_result=display_live_result if args.verbose else None,
-            )
+        # Load catalog and resolve selected mirrors.
+        config = get_config(args.config)
+
+        mirrors = get_mirror_list(
+            country=args.country,
+            region=args.region,
+            config_path=args.config,
         )
 
-        ## Show Result
+        benchmark_config = config.get("benchmark", {})
+
+        # Build a cache key from settings that affect benchmark results.
+        cache_config = {
+            "country": args.country,
+            "region": args.region,
+            "iterations": args.iteration,
+            "max_download_time": args.max_download_time,
+            "request_timeout": args.request_timeout,
+            "distribution": benchmark_config.get("distribution"),
+            "architecture": benchmark_config.get("architecture"),
+            "test_file": benchmark_config.get("test_file"),
+            "mirrors": [
+                {
+                    "name": mirror["name"],
+                    "url": mirror["url"],
+                }
+                for mirror in mirrors
+            ],
+        }
+
+        # Check cache unless --fresh was supplied.
+        cache = None if args.fresh else load_cache()
+
+        if is_cache_valid(cache, cache_config):
+            print("Using cached benchmark results.")
+            results = cache["results"]
+
+        else:
+            # Run the asynchronous benchmark.
+            if args.force and not args.save:
+                raise ValueError("--force can only be used with --save.")
+
+            results = asyncio.run(
+                do_test(
+                    country=args.country,
+                    region=args.region,
+                    iterations=args.iteration,
+                    max_download_time=args.max_download_time,
+                    request_timeout=args.request_timeout,
+                    config_path=args.config,
+                    on_result=(
+                        display_live_result
+                        if args.verbose
+                        else None
+                    ),
+                )
+            )
+
+            # Save only after the benchmark completes successfully.
+            try:
+                save_cache(
+                    results=results,
+                    configuration=cache_config,
+                    ttl=args.cache_ttl,
+                )
+                print("Benchmark results cached.")
+
+            except OSError as error:
+                warnings.warn(
+                    f"Could not save benchmark cache: {error}"
+                )
+
+        # Generate sorted benchmark summary.
+        summary = summarize_results(results, sort_by=args.sort)
+
+        # Save the best successful mirror.
+        if args.save:
+            if not summary:
+                raise RuntimeError(
+                    "No successful mirror available to save."
+                )
+
+            best = summary[0]
+
+            save_sources(
+                mirror_url=best["url"],
+                output_path=args.save,
+                source_config=config.get("sources", {}),
+                force=args.force,
+            )
+
+            print(f"Saved {best['url']} to {args.save}")
+
+        # Display final results.
         display_results(
             results,
-            verbose=args.verbose,
+            summary=summary,
+            verbose=False,
             top=args.top,
         )
 
-    except (ValueError, FileNotFoundError) as error:
+    except (
+            ValueError,
+            FileNotFoundError,
+            FileExistsError,
+            PermissionError,
+            RuntimeError,
+    ) as error:
         parser.error(str(error))
 
 

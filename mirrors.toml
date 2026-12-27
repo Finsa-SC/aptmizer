@@ -12,6 +12,31 @@ distribution = "debian"
 architecture = "amd64"
 test_file = "dists/stable/main/Contents-amd64.gz"
 
+[sources]
+# Debian repository configuration
+types = ["deb"]
+
+# Main Debian archive
+suites = [
+    "bookworm",
+    "bookworm-updates",
+]
+
+components = [
+    "main",
+    "contrib",
+    "non-free",
+    "non-free-firmware",
+]
+
+# Debian security repository stays separate from the selected mirror.
+security_uri = "https://security.debian.org/debian-security"
+security_suite = "bookworm-security"
+
+# Debian archive signing key
+signed_by = "/usr/share/keyrings/debian-archive-keyring.gpg"
+
+
 [regions.southeast_asia]
 name = "Southeast Asia"
 countries = [
