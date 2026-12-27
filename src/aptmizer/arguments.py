@@ -6,6 +6,7 @@ from aptmizer.validate import positive_float, positive_int
 from aptmizer.config import APT_ROOT
 
 DEFAULT_ITERATIONS = 3
+DEFAULT_MAX_CLIENTS = 10
 
 
 def get_version() -> str:
@@ -114,6 +115,14 @@ Mirror locations:
         default=5.0,
         metavar="SECONDS",
         help="HTTP request timeout in seconds",
+    )
+
+    benchmark.add_argument(
+        "--max-clients",
+        type=positive_int,
+        default=DEFAULT_MAX_CLIENTS,
+        metavar="N",
+        help="maximum number of concurrent HTTP clients",
     )
 
     benchmark.add_argument(

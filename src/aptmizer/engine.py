@@ -55,15 +55,23 @@ def get_domain(url: str) -> str:
 
 def validate_benchmark_options(
     iterations: int,
+    max_clients: int,
     max_download_time: float,
     request_timeout: float,
 ) -> None:
     """Validate benchmark options before opening network connections."""
+
     if isinstance(iterations, bool) or not isinstance(iterations, int):
         raise TypeError("iterations must be an integer")
 
     if iterations < 1:
         raise ValueError("iterations must be at least 1")
+
+    if isinstance(max_clients, bool) or not isinstance(max_clients, int):
+        raise TypeError("max_clients must be an integer")
+
+    if max_clients < 1:
+        raise ValueError("max_clients must be at least 1")
 
     for name, value in (
         ("max_download_time", max_download_time),
@@ -138,6 +146,7 @@ async def do_test(
     country: str | None = None,
     region: str | None = None,
     iterations: int = 3,
+    max_clients: int = 10,
     max_download_time: float = 15,
     request_timeout: float = 5,
     on_result: Callable[[dict], None] | None = None,
@@ -145,9 +154,10 @@ async def do_test(
 ) -> list[dict]:
     """Benchmark configured mirrors concurrently, one iteration at a time."""
     validate_benchmark_options(
-        iterations,
-        max_download_time,
-        request_timeout,
+        iterations=iterations,
+        max_clients=max_clients,
+        max_download_time=max_download_time,
+        request_timeout=request_timeout,
     )
 
     config = get_config(config_path)
@@ -162,7 +172,7 @@ async def do_test(
     results = []
 
     async with AsyncSession(
-        max_clients=10,
+        max_clients=max_clients,
         timeout=request_timeout,
     ) as session:
 
