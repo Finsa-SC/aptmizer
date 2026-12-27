@@ -1,0 +1,515 @@
+# APTmizer
+
+**Find a better APT mirror. Understand why it's faster.**
+
+APTmizer is a lightweight asynchronous APT mirror discovery and benchmarking tool for Debian-based distributions.
+
+It helps users discover available mirrors, measure their download throughput, compare benchmark results, and generate APT source configurations using the best-performing mirror.
+
+Instead of choosing a mirror based on geographical proximity or manually testing URLs, APTmizer performs actual HTTP downloads from configured mirrors and compares the measured throughput.
+
+> **Transparency first:** APTmizer does not claim to identify the universally fastest mirror. Its results represent the performance observed during a specific benchmark, using a configured test file, from your current network and environment.
+
+## Why APTmizer?
+
+Choosing an APT mirror can be more complicated than choosing the geographically closest server.
+
+A nearby mirror might have limited bandwidth, an overloaded server, poor routing, or an unreliable connection. Meanwhile, a mirror in another country might perform better because of its network infrastructure and connectivity.
+
+APTmizer helps address this problem by:
+
+- **Benchmarking real downloads:** Measures actual data transfer instead of relying on geographical distance or ping alone.
+- **Comparing multiple mirrors:** Tests configured mirrors and ranks successful results by average download throughput.
+- **Running asynchronously:** Allows multiple mirror tests to execute concurrently, reducing the total time required for benchmarking.
+- **Caching results:** Avoids repeating benchmarks when valid results are already available.
+- **Generating APT configurations:** Exports the selected mirror into traditional `.list` or Deb822 `.sources` formats.
+- **Managing existing APT sources:** Provides commands to apply a mirror and restore a previous configuration.
+
+## How does APTmizer work?
+
+APTmizer uses an HTTP download benchmark.
+
+The process consists of several stages:
+
+1. **Mirror discovery**
+
+   APTmizer reads a TOML catalog containing mirror URLs, countries, regions, and benchmark settings.
+
+2. **Test URL construction**
+
+   Each mirror URL is combined with the configured benchmark file path.
+
+   For example:
+
+   ```text
+   Mirror:
+   http://mirror.example.com/debian/
+
+   Test file:
+   dists/stable/main/Contents-amd64.gz
+
+   Result:
+   http://mirror.example.com/debian/dists/stable/main/Contents-amd64.gz
+   ```
+
+3. **HTTP download**
+
+   APTmizer uses `curl-cffi` with its asynchronous HTTP session to request and download the test file from each mirror.
+
+4. **Throughput measurement**
+
+   It measures the amount of data received and the elapsed download time.
+
+   The throughput calculation is:
+
+   ```text
+   Download speed = Total bytes received / Elapsed time
+   ```
+
+   The result is converted into a human-readable throughput value, such as MiB/s.
+
+5. **Repeated benchmarking**
+
+   Each mirror is tested multiple times. The default is three iterations per mirror.
+
+6. **Result aggregation**
+
+   Successful measurements belonging to the same mirror are grouped together. APTmizer calculates:
+
+   - Average throughput
+   - Fastest measured throughput
+   - Slowest measured throughput
+   - Number of successful tests
+
+7. **Ranking**
+
+   Mirrors are sorted by average throughput, with the highest value first.
+
+8. **Optional configuration generation**
+
+   When `--save` is specified, APTmizer generates an APT source configuration using the highest-ranked successful mirror.
+
+## Benchmark methodology
+
+### Measurement method
+
+APTmizer uses actual HTTP file downloads rather than ICMP ping measurements.
+
+This distinction matters:
+
+| Method | What it measures |
+|---|---|
+| ICMP ping | Network round-trip time |
+| HTTP download | Actual data transfer performance |
+| APTmizer | Throughput observed while downloading a configured repository file |
+
+Ping can help identify network latency, but it does not tell you how quickly a repository can deliver package metadata or files.
+
+APTmizer therefore focuses on download throughput.
+
+### Throughput calculation
+
+For each successful download:
+
+```text
+Throughput = Bytes received / Elapsed seconds
+```
+
+For example:
+
+```text
+Downloaded data : 10 MiB
+Elapsed time    : 2 seconds
+
+Throughput      : 5 MiB/s
+```
+
+The final mirror ranking uses the arithmetic mean of its successful measurements:
+
+```text
+Average throughput = Sum of successful speeds / Number of successful tests
+```
+
+Failed measurements are not included in the average.
+
+### Asynchronous execution
+
+APTmizer uses Python's `asyncio` and an asynchronous HTTP client.
+
+Instead of waiting for one mirror to finish before starting the next, it can perform multiple requests concurrently.
+
+This reduces the total benchmarking time when testing multiple mirrors.
+
+Results can also be displayed as individual tests complete when verbose mode is enabled.
+
+### Timeouts
+
+Two separate timeout settings are available:
+
+| Option | Default | Purpose |
+|---|---:|---|
+| `--request-timeout` | 5 seconds | HTTP request timeout |
+| `--max-download-time` | 15 seconds | Maximum allowed duration for a benchmark download |
+
+These settings help prevent unresponsive or excessively slow mirrors from delaying the entire benchmark indefinitely.
+
+### Benchmark limitations
+
+APTmizer's benchmark is a practical comparison, not a complete measurement of mirror quality.
+
+Results can be affected by:
+
+- Your current internet connection.
+- Network congestion and routing.
+- Mirror server load.
+- Geographic distance.
+- CDN behavior and caching.
+- Temporary network instability.
+- The size and characteristics of the configured test file.
+
+APTmizer does not currently measure package installation time, repository synchronization freshness, long-term availability, or the integrity of every package hosted by a mirror.
+
+A high throughput result does not automatically mean that a mirror is the most reliable or suitable choice.
+
+For more representative results, consider running benchmarks at different times and comparing fresh measurements.
+
+## Cache system
+
+APTmizer includes a local benchmark cache to avoid unnecessary repeated downloads.
+
+By default, cached results expire after 24 hours.
+
+The cache is configuration-sensitive. It accounts for benchmark settings such as:
+
+- Selected country or region.
+- Number of iterations.
+- Download and request timeouts.
+- Benchmark distribution and architecture.
+- Test file path.
+- Selected mirror URLs.
+
+Presentation settings such as `--top` do not require a new benchmark.
+
+Use `--fresh` to bypass cached results and perform a new benchmark.
+
+```bash
+aptmizer --fresh
+```
+
+The cache stores benchmark results, not downloaded repository packages.
+
+## Installation
+
+### Requirements
+
+- Python 3.12 or newer.
+- `uv` for development installation.
+- Internet access to the configured mirrors.
+
+### Development installation
+
+Clone the repository:
+
+```bash
+git clone https://github.com/YOUR_USERNAME/aptmizer.git
+cd aptmizer
+```
+
+Install the project dependencies:
+
+```bash
+uv sync
+```
+
+Run APTmizer:
+
+```bash
+uv run aptmizer
+```
+
+For a persistent command-line installation, you can install the project as a `uv` tool once a package or Git installation target is available.
+
+## Usage
+
+### Benchmark mirrors
+
+Benchmark all mirrors in the default catalog:
+
+```bash
+aptmizer
+```
+
+Benchmark mirrors from a specific country:
+
+```bash
+aptmizer -c indonesia
+```
+
+Benchmark mirrors from a region:
+
+```bash
+aptmizer -r southeast_asia
+```
+
+Increase the number of iterations:
+
+```bash
+aptmizer -c indonesia -i 5
+```
+
+Run a fresh benchmark without using cached results:
+
+```bash
+aptmizer --fresh
+```
+
+### Customize benchmark settings
+
+Set the maximum download duration:
+
+```bash
+aptmizer --max-download-time 30
+```
+
+Set the HTTP request timeout:
+
+```bash
+aptmizer --request-timeout 8
+```
+
+Change cache expiration:
+
+```bash
+aptmizer --cache-ttl 12
+```
+
+Display detailed results as tests complete:
+
+```bash
+aptmizer -c indonesia --verbose
+```
+
+Display only the top three mirrors:
+
+```bash
+aptmizer -c indonesia --top 3
+```
+
+### Mirror catalog
+
+List all available mirrors:
+
+```bash
+aptmizer -l
+```
+
+List mirrors from a specific country:
+
+```bash
+aptmizer -l indonesia
+```
+
+Use a custom TOML catalog:
+
+```bash
+aptmizer --config ~/my-mirrors.toml
+```
+
+The catalog defines which mirrors are available and which repository file is used for benchmarking.
+
+### Save generated APT sources
+
+Generate a Deb822 source configuration:
+
+```bash
+aptmizer -c indonesia \
+    --save ./debian.sources
+```
+
+Generate a traditional one-line source configuration:
+
+```bash
+aptmizer -c indonesia \
+    --save ./debian.list
+```
+
+APTmizer uses the best successful mirror from the benchmark summary.
+
+Existing files are not overwritten by default. Use `--force` when you explicitly want to replace an existing file:
+
+```bash
+aptmizer -c indonesia \
+    --save ./debian.sources \
+    --force
+```
+
+**Important:** Generating a source file does not modify `/etc/apt`. You are responsible for reviewing and installing the generated configuration.
+
+### APT configuration management
+
+APTmizer can also modify existing APT repository configurations.
+
+Show currently recognized APT repositories:
+
+```bash
+aptmizer config
+```
+
+Apply a mirror:
+
+```bash
+sudo aptmizer apply https://mirror.example.com/debian
+```
+
+Restore the latest APTmizer backup:
+
+```bash
+sudo aptmizer restore
+```
+
+The `apply` command replaces recognized official Debian archive URLs pointing to `deb.debian.org/debian`.
+
+It does not intentionally replace third-party repository URLs or the separate Debian security repository.
+
+Before modifying files, APTmizer creates a backup that can be restored using `aptmizer restore`.
+
+For testing, an alternative APT root can be supplied:
+
+```bash
+aptmizer apply https://mirror.example.com/debian \
+    --apt-root ./test-apt
+```
+
+This is useful for testing configuration changes without modifying the system's actual `/etc/apt` directory.
+
+### APT package manager commands
+
+APTmizer also provides a small command interface for common `apt-get` operations:
+
+```bash
+sudo aptmizer update
+sudo aptmizer install nginx
+sudo aptmizer upgrade
+sudo aptmizer full-upgrade
+sudo aptmizer remove nginx
+sudo aptmizer purge nginx
+sudo aptmizer autoremove
+```
+
+These commands delegate to the system's `apt-get` executable.
+
+They do not automatically select or benchmark a new mirror. To change the configured mirror first, use `aptmizer apply`.
+
+## Configuration
+
+APTmizer uses a TOML mirror catalog.
+
+The benchmark section defines the file used for HTTP download measurements:
+
+```toml
+[benchmark]
+distribution = "debian"
+architecture = "amd64"
+test_file = "dists/stable/main/Contents-amd64.gz"
+```
+
+The source section defines how generated APT configurations should look:
+
+```toml
+[sources]
+types = ["deb"]
+
+suites = [
+    "bookworm",
+    "bookworm-updates",
+]
+
+components = [
+    "main",
+    "contrib",
+    "non-free",
+    "non-free-firmware",
+]
+
+security_uri = "https://security.debian.org/debian-security"
+security_suite = "bookworm-security"
+
+signed_by = "/usr/share/keyrings/debian-archive-keyring.gpg"
+```
+
+These are separate settings with separate responsibilities:
+
+- `[benchmark]` controls the benchmark target.
+- `[sources]` controls the generated APT repository configuration.
+- Mirror catalog entries define which servers APTmizer can test.
+
+The example above targets Debian Bookworm. It should not be used unchanged for Ubuntu or another Debian release.
+
+## Command reference
+
+| Option | Description |
+|---|---|
+| `-c`, `--country` | Select a country |
+| `-r`, `--region` | Select a region |
+| `-l`, `--mirror-list` | List available mirrors |
+| `-i`, `--iteration` | Number of benchmark iterations |
+| `--max-download-time` | Maximum benchmark download duration |
+| `--request-timeout` | HTTP request timeout |
+| `--fresh` | Bypass benchmark cache |
+| `--cache-ttl` | Cache expiration in hours |
+| `--sort rate` | Sort by average throughput |
+| `-n`, `--top` | Display the top N mirrors |
+| `-v`, `--verbose` | Display results as tests complete |
+| `-s`, `--save` | Generate an APT source file |
+| `--force` | Overwrite an existing generated file |
+| `--config` | Use a custom TOML catalog |
+| `--version` | Display the installed version |
+
+## Design principles
+
+APTmizer follows a few straightforward principles:
+
+- **Lightweight:** Keep the tool focused on mirror discovery and benchmarking.
+- **Transparent:** Explain how benchmark results are obtained instead of presenting unexplained scores.
+- **Safe by default:** Do not overwrite generated files or modify system APT sources without an explicit command.
+- **Configurable:** Keep mirror definitions and repository settings in a TOML catalog.
+- **Practical:** Generate configurations that can be reviewed and used by the system's existing APT package manager.
+
+## Current limitations
+
+APTmizer is an actively developed project.
+
+The current implementation focuses on HTTP download throughput and average-speed ranking.
+
+The following capabilities are not currently implemented:
+
+- Latency-based ranking.
+- Composite performance scoring.
+- Mirror synchronization freshness checks.
+- Long-term availability monitoring.
+- Automatic detection and configuration of every Debian-based distribution.
+- Automatic selection of a mirror during ordinary `apt-get` operations.
+
+These are intentionally distinguished from existing functionality so users can understand what APTmizer currently does.
+
+## Contributing
+
+Contributions, bug reports, and suggestions are welcome.
+
+If you encounter an issue, please include:
+
+- Your operating system and distribution.
+- Python version.
+- APTmizer version.
+- The command you executed.
+- Relevant output or error messages.
+
+When reporting benchmark problems, including your country or region and whether the results came from a fresh benchmark can also help.
+
+## License
+
+[Add your chosen open-source license here.]
+
+---
+
+**APT repositories are infrastructure. Choosing one should be based on measurements, not assumptions.**
