@@ -11,7 +11,7 @@ from aptmizer.cache import (
 from aptmizer.config import (
     apply_mirror,
     get_active_mirror,
-    restore_backup,
+    restore_backup, save_sources,
 )
 from aptmizer.display import (
     display_live_result,
@@ -20,6 +20,7 @@ from aptmizer.display import (
 )
 from aptmizer.engine import do_test
 from aptmizer.mirror import get_config, get_mirror_list
+from aptmizer.summarize import summarize_results
 
 
 def handle_config_command(args) -> None:
@@ -123,6 +124,9 @@ def main() -> None:
 
         else:
             # Run the asynchronous benchmark.
+            if args.force and not args.save:
+                raise ValueError("--force can only be used with --save.")
+
             results = asyncio.run(
                 do_test(
                     country=args.country,
@@ -153,14 +157,42 @@ def main() -> None:
                     f"Could not save benchmark cache: {error}"
                 )
 
+        # Generate sorted benchmark summary.
+        summary = summarize_results(results, sort_by=args.sort)
+
+        # Save the best successful mirror.
+        if args.save:
+            if not summary:
+                raise RuntimeError(
+                    "No successful mirror available to save."
+                )
+
+            best = summary[0]
+
+            save_sources(
+                mirror_url=best["url"],
+                output_path=args.save,
+                source_config=config.get("sources", {}),
+                force=args.force,
+            )
+
+            print(f"Saved {best['url']} to {args.save}")
+
         # Display final results.
         display_results(
             results,
+            summary=summary,
             verbose=False,
             top=args.top,
         )
 
-    except (ValueError, FileNotFoundError, PermissionError, RuntimeError) as error:
+    except (
+            ValueError,
+            FileNotFoundError,
+            FileExistsError,
+            PermissionError,
+            RuntimeError,
+    ) as error:
         parser.error(str(error))
 
 

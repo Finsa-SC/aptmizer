@@ -502,3 +502,235 @@ def get_active_mirror(
                     })
 
     return active
+
+
+def validate_source_config(source_config: dict[str, Any]) -> dict[str, Any]:
+    """Validate and normalize the repository-generation configuration."""
+
+    if not isinstance(source_config, dict):
+        raise ValueError("Missing [sources] configuration in mirrors.toml.")
+
+    types = source_config.get("types", ["deb"])
+    suites = source_config.get("suites")
+    components = source_config.get("components")
+    security_uri = source_config.get("security_uri")
+    security_suite = source_config.get("security_suite")
+    signed_by = source_config.get("signed_by")
+
+    if not isinstance(types, list) or not types:
+        raise ValueError("'sources.types' must be a non-empty list.")
+
+    if any(item not in {"deb", "deb-src"} for item in types):
+        raise ValueError("Repository types must be 'deb' or 'deb-src'.")
+
+    if not isinstance(suites, list) or not suites:
+        raise ValueError("'sources.suites' must be a non-empty list.")
+
+    if not isinstance(components, list) or not components:
+        raise ValueError("'sources.components' must be a non-empty list.")
+
+    token_pattern = re.compile(r"^[A-Za-z0-9][A-Za-z0-9.+:_-]*$")
+
+    for field_name, values in (
+        ("suites", suites),
+        ("components", components),
+    ):
+        if any(
+            not isinstance(value, str)
+            or not token_pattern.fullmatch(value)
+            for value in values
+        ):
+            raise ValueError(
+                f"Invalid value in 'sources.{field_name}'."
+            )
+
+    if bool(security_uri) != bool(security_suite):
+        raise ValueError(
+            "'security_uri' and 'security_suite' must be configured together."
+        )
+
+    if security_suite is not None:
+        if (
+            not isinstance(security_suite, str)
+            or not token_pattern.fullmatch(security_suite)
+        ):
+            raise ValueError("Invalid 'sources.security_suite'.")
+
+    if signed_by is not None:
+        if (
+            not isinstance(signed_by, str)
+            or not signed_by.strip()
+            or any(char.isspace() for char in signed_by)
+        ):
+            raise ValueError("Invalid 'sources.signed_by'.")
+
+    return {
+        "types": types,
+        "suites": suites,
+        "components": components,
+        "security_uri": security_uri,
+        "security_suite": security_suite,
+        "signed_by": signed_by,
+    }
+
+
+def validate_repository_uri(uri: str) -> str:
+    """Validate a repository URI and remove its trailing slash."""
+
+    if not isinstance(uri, str):
+        raise ValueError("Repository URI must be a string.")
+
+    try:
+        parsed = urlsplit(uri.strip())
+    except ValueError as exc:
+        raise ValueError(f"Invalid repository URI: {uri}") from exc
+
+    if (
+        parsed.scheme not in {"http", "https"}
+        or not parsed.hostname
+        or parsed.username is not None
+        or parsed.password is not None
+        or parsed.query
+        or parsed.fragment
+    ):
+        raise ValueError(f"Invalid repository URI: {uri}")
+
+    return uri.strip().rstrip("/")
+
+
+def generate_sources(
+    mirror_url: str,
+    source_config: dict[str, Any],
+    extension: str = ".sources",
+) -> str:
+    """Generate a standalone APT source configuration."""
+
+    extension = extension.lower()
+
+    if extension not in {".list", ".sources"}:
+        raise ValueError(
+            "Unsupported output format. Use .list or .sources."
+        )
+
+    settings = validate_source_config(source_config)
+
+    mirror_url = validate_repository_uri(mirror_url)
+
+    security_uri = settings["security_uri"]
+    if security_uri:
+        security_uri = validate_repository_uri(security_uri)
+
+    types = settings["types"]
+    suites = settings["suites"]
+    components = settings["components"]
+    security_suite = settings["security_suite"]
+    signed_by = settings["signed_by"]
+
+    if extension == ".sources":
+        stanzas = []
+
+        def create_stanza(uri: str, repository_suites: list[str]) -> str:
+            lines = [
+                f"Types: {' '.join(types)}",
+                f"URIs: {uri}",
+                f"Suites: {' '.join(repository_suites)}",
+                f"Components: {' '.join(components)}",
+            ]
+
+            if signed_by:
+                lines.append(f"Signed-By: {signed_by}")
+
+            return "\n".join(lines)
+
+        stanzas.append(create_stanza(mirror_url, suites))
+
+        if security_uri:
+            stanzas.append(
+                create_stanza(security_uri, [security_suite])
+            )
+
+        return "\n\n".join(stanzas) + "\n"
+
+    # Legacy one-line .list format.
+    lines = []
+
+    options = (
+        f"[signed-by={signed_by}] "
+        if signed_by
+        else ""
+    )
+
+    for repository_type in types:
+        for suite in suites:
+            lines.append(
+                f"{repository_type} {options}{mirror_url} "
+                f"{suite} {' '.join(components)}"
+            )
+
+    if security_uri:
+        for repository_type in types:
+            lines.append(
+                f"{repository_type} {options}{security_uri} "
+                f"{security_suite} {' '.join(components)}"
+            )
+
+    return "\n".join(lines) + "\n"
+
+
+def save_sources(
+    mirror_url: str,
+    output_path: str | Path,
+    source_config: dict[str, Any],
+    force: bool = False,
+) -> Path:
+    """Generate and atomically save an APT source configuration."""
+
+    output_path = Path(output_path).expanduser()
+
+    if output_path.suffix.lower() not in {".list", ".sources"}:
+        raise ValueError(
+            "Output path must have a .list or .sources extension."
+        )
+
+    if output_path.is_symlink():
+        raise ValueError("Refusing to write to a symbolic link.")
+
+    if output_path.exists():
+        if output_path.is_dir():
+            raise ValueError("Output path must be a file, not a directory.")
+
+        if not force:
+            raise FileExistsError(
+                f"{output_path} already exists. Use --force to overwrite it."
+            )
+
+    content = generate_sources(
+        mirror_url=mirror_url,
+        source_config=source_config,
+        extension=output_path.suffix,
+    )
+
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+
+    temp_path = None
+
+    try:
+        with tempfile.NamedTemporaryFile(
+            mode="w",
+            encoding="utf-8",
+            dir=output_path.parent,
+            delete=False,
+        ) as file:
+            temp_path = Path(file.name)
+            file.write(content)
+            file.flush()
+            os.fsync(file.fileno())
+
+        os.chmod(temp_path, 0o644)
+        os.replace(temp_path, output_path)
+
+    finally:
+        if temp_path is not None:
+            temp_path.unlink(missing_ok=True)
+
+    return output_path

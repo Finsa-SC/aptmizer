@@ -27,10 +27,12 @@ def display_live_result(result: dict) -> None:
 
 def display_results(
     results: list[dict],
+    summary: list[dict] | None = None,
     verbose: bool = False,
     top: int | None = None,
 ) -> None:
     """Display benchmark results and their summary."""
+
     if verbose:
         print("\nDetailed benchmark results")
         print("=" * 70)
@@ -52,10 +54,10 @@ def display_results(
             if result["error"]:
                 print(f"    Error: {result['error']}")
 
-    summary = summarize_results(results)
+    if summary is None:
+        summary = summarize_results(results)
 
-    if top is not None:
-        summary = summary[:top]
+    displayed_summary = summary[:top] if top is not None else summary
 
     successful = sum(
         result["status"] == "success"
@@ -75,7 +77,7 @@ def display_results(
     print("\nFastest mirrors")
     print("-" * 60)
 
-    for rank, mirror in enumerate(summary, start=1):
+    for rank, mirror in enumerate(displayed_summary, start=1):
         print(
             f"{rank:>2}. "
             f"{mirror['url']:<45} "

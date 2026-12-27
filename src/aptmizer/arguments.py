@@ -135,7 +135,7 @@ Mirror locations:
 
     output.add_argument(
         "--sort",
-        choices=("rate", "country", "score", "delay"),
+        choices=("rate",),
         default="rate",
         metavar="METHOD",
         help="sorting method for benchmark results",
@@ -157,6 +157,21 @@ Mirror locations:
         help="stream detailed results as each mirror test completes",
     )
 
+    parser.add_argument(
+        "-s",
+        "--save",
+        type=Path,
+        metavar="PATH",
+        help="Save the best mirror as an APT source configuration (.list or .sources).",
+    )
+
+    parser.add_argument(
+        "--force",
+        action="store_true",
+        help="overwrite an existing output file when using --save",
+    )
+
+
     # Custom TOML catalog
     catalog = parser.add_argument_group("Catalog configuration")
 
@@ -171,7 +186,6 @@ Mirror locations:
     subparsers = parser.add_subparsers(dest="command")
 
     # APT configuration management
-
     config_parser = subparsers.add_parser(
         "config",
         help="Show configured APT repositories",
