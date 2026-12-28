@@ -1,4 +1,10 @@
+
+
 # APTmizer
+
+[![PyPI version](https://img.shields.io/pypi/v/aptmizer)](https://pypi.org/project/aptmizer/)
+[![Python](https://img.shields.io/pypi/pyversions/aptmizer)](https://pypi.org/project/aptmizer/)
+[![License](https://img.shields.io/github/license/Finsa-SC/aptmizer)](LICENSE)
 
 **Find a better APT mirror. Understand why it's faster.**
 
@@ -6,7 +12,7 @@ APTmizer is a lightweight asynchronous APT mirror benchmarking and selection too
 
 It measures real HTTP download throughput from a configurable mirror catalog, compares successful benchmark results, and helps generate or manage APT repository configurations.
 
-> **Project status: Alpha (0.1.0).** APTmizer is actively developed. Features and behavior may change as the project matures.
+> **Project status: Alpha.** APTmizer is actively developed. Features and behavior may change as the project matures.
 
 > **Transparency first:** APTmizer does not identify a universally fastest or most reliable mirror. It reports the throughput observed during a benchmark, from your current network and environment, using a configured test file.
 
@@ -21,6 +27,7 @@ APTmizer helps by:
 - **Benchmarking real downloads:** Measures actual HTTP data transfer instead of relying on geographical distance or ping alone.
 - **Comparing mirrors:** Ranks configured mirrors by their average successful download throughput.
 - **Running asynchronously:** Tests multiple mirrors concurrently to reduce benchmarking time.
+- **Controlling concurrency:** Lets users configure the maximum number of concurrent HTTP clients.
 - **Caching results:** Avoids repeating benchmarks when valid cached results are available.
 - **Generating APT configurations:** Exports a selected mirror into traditional `.list` or Deb822 `.sources` formats.
 - **Managing existing APT sources:** Provides commands to apply a mirror and restore a previous configuration.
@@ -29,61 +36,61 @@ APTmizer helps by:
 
 APTmizer follows a straightforward benchmarking process.
 
-1. **Mirror selection**
+### 1. Mirror selection
 
-   APTmizer reads a TOML catalog containing mirror URLs, countries, regions, and benchmark settings.
+APTmizer reads a TOML catalog containing mirror URLs, countries, regions, and benchmark settings.
 
-   It benchmarks mirrors from this configured catalog. It does **not** crawl the entire internet or automatically discover every publicly available Debian mirror.
+It benchmarks mirrors from this configured catalog. It does **not** crawl the entire internet or automatically discover every publicly available Debian mirror.
 
-2. **Test URL construction**
+### 2. Test URL construction
 
-   Each mirror URL is combined with the configured benchmark file path.
+Each mirror URL is combined with the configured benchmark file path.
 
-   For example:
+For example:
 
-   ```text
-   Mirror:
-   http://mirror.example.com/debian/
+```text
+Mirror:
+http://mirror.example.com/debian/
 
-   Test file:
-   dists/stable/main/Contents-amd64.gz
+Test file:
+dists/stable/main/Contents-amd64.gz
 
-   Result:
-   http://mirror.example.com/debian/dists/stable/main/Contents-amd64.gz
-   ```
+Result:
+http://mirror.example.com/debian/dists/stable/main/Contents-amd64.gz
+```
 
-3. **HTTP download**
+### 3. HTTP download
 
-   APTmizer uses `curl-cffi` and its asynchronous HTTP session to send an HTTP GET request and stream the configured test file.
+APTmizer uses `curl-cffi` and its asynchronous HTTP session to send an HTTP GET request and stream the configured test file.
 
-4. **Throughput measurement**
+### 4. Throughput measurement
 
-   It counts the bytes received and measures the elapsed download time.
+It counts the bytes received and measures the elapsed download time.
 
-   ```text
-   Throughput = Bytes received / Elapsed seconds
-   ```
+```text
+Throughput = Bytes received / Elapsed seconds
+```
 
-5. **Repeated benchmarking**
+### 5. Repeated benchmarking
 
-   Each mirror is tested multiple times. The default is three iterations per mirror.
+Each mirror is tested multiple times. The default is three iterations per mirror.
 
-6. **Result aggregation**
+### 6. Result aggregation
 
-   Successful measurements belonging to the same mirror are grouped together. APTmizer calculates:
+Successful measurements belonging to the same mirror are grouped together. APTmizer calculates:
 
-   - Average throughput
-   - Fastest measured throughput
-   - Slowest measured throughput
-   - Number of successful tests
+- Average throughput
+- Fastest measured throughput
+- Slowest measured throughput
+- Number of successful tests
 
-7. **Ranking**
+### 7. Ranking
 
-   Mirrors are ranked using the average throughput of their successful measurements.
+Mirrors are ranked using the average throughput of their successful measurements.
 
-8. **Optional configuration generation**
+### 8. Optional configuration generation
 
-   When `--save` is specified, APTmizer generates an APT source configuration using the highest-ranked successful mirror.
+When `--save` is specified, APTmizer generates an APT source configuration using the highest-ranked successful mirror.
 
 ## Benchmark methodology
 
@@ -135,10 +142,31 @@ It does not wait for every mirror to finish one by one. Instead:
 
 - Mirrors within an iteration are tested concurrently.
 - The next iteration starts after the current iteration finishes.
-- The HTTP session allows up to 10 concurrent clients.
+- Maximum concurrent HTTP clients are configurable through `--max-clients` (default: 10).
 - Results can be displayed as individual tests complete when verbose mode is enabled.
 
-Concurrency reduces the time needed to benchmark multiple mirrors, but it also means the measurements share your available network resources.
+Concurrency reduces the time needed to benchmark multiple mirrors, but it also means measurements share your available network resources.
+
+### Maximum concurrent clients
+
+The `--max-clients` option controls the maximum number of concurrent HTTP clients allowed by the asynchronous HTTP session.
+
+For example:
+
+```bash
+# Allow up to 1 concurrent client
+aptmizer -c indonesia --max-clients 1
+
+# Allow up to 3 concurrent clients
+aptmizer -c indonesia --max-clients 3
+
+# Allow up to 10 concurrent clients
+aptmizer -c indonesia --max-clients 10
+```
+
+Higher concurrency does not necessarily produce faster or more accurate benchmark results.
+
+Concurrent downloads compete for available bandwidth and can influence the throughput observed for individual mirrors.
 
 ### Timeouts
 
@@ -192,6 +220,7 @@ The cache is configuration-sensitive. It accounts for benchmark settings such as
 
 - Selected country or region.
 - Number of iterations.
+- Maximum concurrent clients.
 - Download and request timeouts.
 - Benchmark distribution and architecture.
 - Test file path.
@@ -212,9 +241,28 @@ The cache stores benchmark results, not downloaded repository packages.
 ### Requirements
 
 - Python 3.12 or newer.
-- `uv` for development installation.
 - Internet access to the configured mirrors.
 - A Debian-based system with APT for APT configuration management.
+
+### From PyPI
+
+Install using [uv](https://docs.astral.sh/uv/):
+
+```bash
+uv tool install aptmizer
+```
+
+Alternatively, using [pipx](https://pipx.pypa.io/):
+
+```bash
+pipx install aptmizer
+```
+
+Or using pip:
+
+```bash
+pip install aptmizer
+```
 
 ### Development installation
 
@@ -236,8 +284,6 @@ Run APTmizer:
 ```bash
 uv run aptmizer
 ```
-
-A PyPI installation command will be added once the package has been published.
 
 ## Usage
 
@@ -285,6 +331,12 @@ Set the HTTP request timeout:
 
 ```bash
 aptmizer --request-timeout 8
+```
+
+Set the maximum concurrent HTTP clients:
+
+```bash
+aptmizer -c indonesia --max-clients 3
 ```
 
 Change cache expiration:
@@ -463,6 +515,7 @@ The example above targets Debian Bookworm. It should not be used unchanged for U
 | `-r`, `--region` | Select a region |
 | `-l`, `--mirror-list` | List available mirrors |
 | `-i`, `--iteration` | Number of benchmark iterations |
+| `--max-clients` | Maximum concurrent HTTP clients |
 | `--max-download-time` | Maximum benchmark download duration |
 | `--request-timeout` | HTTP request timeout |
 | `--fresh` | Bypass benchmark cache |
