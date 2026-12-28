@@ -1,17 +1,13 @@
-
 from __future__ import annotations
 
-import hashlib
-import json
-import os
-import re
-import shutil
-import tempfile
+import hashlib, json, os ,re
+import shutil, tempfile
 
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
+from importlib.metadata import version, PackageNotFoundError
 
 
 APT_ROOT = Path("/etc/apt")
@@ -937,7 +933,6 @@ def validate_source_config(
 # ---------------------------------------------------------------------------
 # Generate APT source configuration
 # ---------------------------------------------------------------------------
-
 def generate_sources(
     mirror_url: str,
     source_config: dict[str, Any],
@@ -945,6 +940,7 @@ def generate_sources(
 ) -> str:
     """Generate a standalone APT source configuration."""
     extension = extension.lower()
+    signature = generate_signature()
 
     if extension not in {".list", ".sources"}:
         raise ValueError(
@@ -993,7 +989,7 @@ def generate_sources(
                 )
             )
 
-        return "\n\n".join(stanzas) + "\n"
+        return signature + "\n" + "\n\n".join(stanzas) + "\n"
 
     # Legacy one-line .list format.
     lines: list[str] = []
@@ -1018,7 +1014,7 @@ def generate_sources(
                 f"{security_suite} {' '.join(components)}"
             )
 
-    return "\n".join(lines) + "\n"
+    return signature + "\n" + "\n".join(lines) + "\n"
 
 
 # ---------------------------------------------------------------------------
@@ -1114,3 +1110,23 @@ def save_sources(
             temp_path.unlink(missing_ok=True)
 
     return output_path
+
+
+## Generate Signature
+def generate_signature() -> str:
+    """Generate APTmizer ownership comments."""
+    try:
+        tool_version = version("aptmizer")
+    except PackageNotFoundError:
+        tool_version = "development"
+
+    generated_at = datetime.now(timezone.utc).isoformat(
+        timespec="seconds"
+    )
+
+    return (
+        "# Managed by APTmizer\n"
+        f"# Version: {tool_version}\n"
+        f"# Generated: {generated_at}\n"
+        "# https://github.com/Finsa-SC/aptmizer\n"
+    )
