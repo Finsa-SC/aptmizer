@@ -1,13 +1,17 @@
 from __future__ import annotations
 
-import hashlib, json, os ,re
-import shutil, tempfile
+import hashlib
+import json
+import os
+import re
+import shutil
+import tempfile
 
 from datetime import datetime, timezone
+from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
-from importlib.metadata import version, PackageNotFoundError
 
 
 APT_ROOT = Path("/etc/apt")

@@ -34,7 +34,12 @@ def load_cache() -> dict[str, Any] | None:
     if not isinstance(cache, dict):
         return None
 
-    if cache.get("version") != CACHE_VERSION:
+    if (
+        isinstance(cache.get("version"), bool)
+        or cache.get("version") != CACHE_VERSION
+        or not isinstance(cache.get("configuration"), dict)
+        or not isinstance(cache.get("results"), list)
+    ):
         return None
 
     return cache
@@ -45,10 +50,16 @@ def is_cache_valid(
     configuration: dict[str, Any],
 ) -> bool:
     """Check whether cached results match the configuration and have not expired."""
-    if cache is None:
+    if not isinstance(cache, dict):
+        return False
+
+    if not isinstance(configuration, dict):
         return False
 
     if cache.get("configuration") != configuration:
+        return False
+
+    if not isinstance(cache.get("results"), list):
         return False
 
     try:
@@ -68,8 +79,18 @@ def save_cache(
     ttl: int = DEFAULT_TTL,
 ) -> None:
     """Save benchmark results with an expiration timestamp."""
-    if ttl <= 0:
-        raise ValueError("Cache TTL must be greater than zero.")
+    if (
+        isinstance(ttl, bool)
+        or not isinstance(ttl, int)
+        or ttl <= 0
+    ):
+        raise ValueError("Cache TTL must be a positive integer number of hours.")
+
+    if not isinstance(results, list):
+        raise TypeError("Cache results must be a list.")
+
+    if not isinstance(configuration, dict):
+        raise TypeError("Cache configuration must be a dictionary.")
 
     now = datetime.now(timezone.utc)
 

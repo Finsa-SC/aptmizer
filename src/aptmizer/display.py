@@ -93,7 +93,7 @@ def display_mirror_list(
     config = get_config(config_path)
 
     if location is None or location == "all":
-        mirrors = get_mirror_list(config_path=config_path)
+        mirrors = get_mirror_list(config=config)
 
     else:
         location = location.strip().lower()
@@ -101,13 +101,13 @@ def display_mirror_list(
         if location in config.get("countries", {}):
             mirrors = get_mirror_list(
                 country=location,
-                config_path=config_path,
+                config=config,
             )
 
         elif location in config.get("regions", {}):
             mirrors = get_mirror_list(
                 region=location,
-                config_path=config_path,
+                config=config,
             )
 
         else:

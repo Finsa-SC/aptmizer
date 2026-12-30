@@ -11,7 +11,7 @@ from urllib.parse import urlsplit, urlunsplit
 
 def get_mirror_path() -> Path:
     """Return the path to the project's mirrors.toml file."""
-    return Path(__file__).resolve().parents[2] / "mirrors.toml"
+    return Path(__file__).resolve().parent / "mirrors.toml"
 
 
 def validate_url(url: str) -> str:
@@ -235,7 +235,7 @@ def get_countries(
 ) -> list[str]:
     """Resolve a country or region selection into country identifiers."""
     countries = config["countries"]
-    regions = config["regions"]
+    regions = config.get("regions", {})
 
     if country is not None and region is not None:
         raise ValueError("Choose either a country or a region, not both.")

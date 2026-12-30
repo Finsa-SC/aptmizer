@@ -1,4 +1,8 @@
-import asyncio, math, time, tldextract
+import asyncio
+import math
+import time
+
+import tldextract
 
 from collections.abc import Callable
 from pathlib import Path
@@ -166,7 +170,7 @@ async def do_test(
     mirrors = get_mirror_list(
         country=country,
         region=region,
-        config_path=config_path,
+        config=config,
     )
 
     results = []

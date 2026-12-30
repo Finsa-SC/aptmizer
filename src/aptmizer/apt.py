@@ -8,30 +8,12 @@ from typing import Sequence
 APT_GET = "/usr/bin/apt-get"
 
 
-def run_apt(
-    command: Sequence[str],
-    mirror_url: str | None = None,
-) -> int:
-    """
-    Execute an apt-get command.
-
-    If mirror_url is provided, use it as a temporary repository override.
-    The system's permanent APT sources remain unchanged.
-    """
+def run_apt(command: Sequence[str]) -> int:
+    """Execute an apt-get command without changing configured repositories."""
     if not command:
         raise ValueError("An APT command is required.")
 
-    apt_command = [APT_GET]
-
-    if mirror_url:
-        apt_command.extend([
-            "-o",
-            f"Dir::Etc::sourcelist=/dev/null",
-            "-o",
-            f"Dir::Etc::sourceparts=-",
-        ])
-
-    apt_command.extend(command)
+    apt_command = [APT_GET, *command]
 
     try:
         result = subprocess.run(apt_command, check=False)

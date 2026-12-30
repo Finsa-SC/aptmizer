@@ -50,9 +50,6 @@ def create_parser() -> argparse.ArgumentParser:
 
 Sort methods:
   rate       Download throughput, highest first
-  country    Country name, alphabetical order
-  score      Overall performance score, highest first
-  delay      Network latency, lowest first
 
 Mirror locations:
   Use country or region identifiers defined in your TOML catalog.
