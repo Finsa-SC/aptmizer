@@ -10,8 +10,7 @@ from urllib.parse import urlsplit
 from curl_cffi import AsyncSession
 from curl_cffi.requests.exceptions import RequestException
 
-from aptmizer.mirror import get_config, get_mirror_list, get_test_url
-
+from aptmizer.mirror import get_config, get_mirror_list, get_test_url, set_url_protocol
 
 # Use the bundled Public Suffix List.
 # Do not fetch it from the internet during a benchmark.
@@ -116,9 +115,13 @@ async def benchmark_one(
     test_file: str,
     iteration: int,
     max_download_time: float,
+    protocol: str = "http",
 ) -> dict:
     """Benchmark one mirror once and return its result."""
-    mirror_url = mirror.get("url", "")
+    mirror_url = set_url_protocol(
+        mirror.get("url", ""),
+        protocol,
+    )
 
     result = {
         "domain": get_domain(mirror_url),
@@ -130,7 +133,7 @@ async def benchmark_one(
     }
 
     try:
-        test_url = get_test_url(mirror, test_file)
+        test_url = get_test_url(mirror, test_file, protocol)
 
         speed = await asyncio.wait_for(
             test_speed(session, test_url),
@@ -155,6 +158,7 @@ async def do_test(
     request_timeout: float = 5,
     on_result: Callable[[dict], None] | None = None,
     config_path: str | Path | None = None,
+    protocol: str = "http"
 ) -> list[dict]:
     """Benchmark configured mirrors concurrently, one iteration at a time."""
     validate_benchmark_options(
@@ -163,6 +167,11 @@ async def do_test(
         max_download_time=max_download_time,
         request_timeout=request_timeout,
     )
+
+    if protocol not in {"http", "https", "both"}:
+        raise ValueError("protocol must be 'http', 'https', or 'both'")
+
+    protocols = ("http", "https") if protocol == "both" else (protocol,)
 
     config = get_config(config_path)
     test_file = config["benchmark"]["test_file"]
@@ -188,8 +197,10 @@ async def do_test(
                     test_file,
                     iteration,
                     max_download_time,
+                    selected_protocol,
                 )
                 for mirror in mirrors
+                for selected_protocol in protocols
             ]
 
             for completed in asyncio.as_completed(tasks):

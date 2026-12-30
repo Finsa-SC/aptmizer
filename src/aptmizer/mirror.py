@@ -56,7 +56,29 @@ def normalize_mirror_url(url: str) -> str:
     return normalized + "/"
 
 
-def get_test_url(mirror: dict[str, Any], test_file: str) -> str:
+def set_url_protocol(url: str, protocol: str) -> str:
+    """Replace the URL scheme while preserving the remaining URL."""
+    if protocol not in {"http", "https"}:
+        raise ValueError("Protocol must be 'http' or 'https'.")
+
+    parsed = urlsplit(validate_url(url))
+
+    return urlunsplit(
+        (
+            protocol,
+            parsed.netloc,
+            parsed.path,
+            "",
+            "",
+        )
+    )
+
+
+def get_test_url(
+    mirror: dict[str, Any],
+    test_file: str,
+    protocol: str = "http",
+) -> str:
     """Build a benchmark URL from a mirror URL and relative repository path."""
     if not isinstance(mirror, dict) or "url" not in mirror:
         raise ValueError("Invalid mirror record: missing URL.")
@@ -80,6 +102,8 @@ def get_test_url(mirror: dict[str, Any], test_file: str) -> str:
         raise ValueError(f"Invalid benchmark file path: {test_file!r}")
 
     base_url = normalize_mirror_url(mirror["url"])
+    base_url = set_url_protocol(base_url, protocol)
+
     return base_url + test_file
 
 

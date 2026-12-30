@@ -86,6 +86,7 @@ Mirror locations:
         help="list mirrors from the catalog",
     )
 
+
     # Benchmark configuration
     benchmark = parser.add_argument_group("Benchmark configuration")
 
@@ -135,6 +136,15 @@ Mirror locations:
         metavar="HOURS",
         help="cache expiration time in hours",
     )
+
+    benchmark.add_argument(
+        "--protocol",
+        choices=("http", "https", "both"),
+        default="http",
+        metavar="PROTOCOL",
+        help="protocol to use when benchmarking mirrors",
+    )
+
 
     # Result configuration
     output = parser.add_argument_group("Result configuration")

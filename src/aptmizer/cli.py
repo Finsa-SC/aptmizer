@@ -135,6 +135,7 @@ def main() -> None:
                     iterations=args.iteration,
                     max_download_time=args.max_download_time,
                     max_clients=args.max_clients,
+                    protocol=args.protocol,
                     request_timeout=args.request_timeout,
                     config_path=args.config,
                     on_result=(
