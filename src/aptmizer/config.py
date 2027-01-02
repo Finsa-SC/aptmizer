@@ -15,11 +15,7 @@ from urllib.parse import urlsplit
 
 
 APT_ROOT = Path("/etc/apt")
-APT_SOURCE_DIR = APT_ROOT / "sources.list.d"
 BACKUP_DIR = Path("/var/backups/aptmizer")
-
-DEBIAN_ARCHIVE = "deb.debian.org"
-DEBIAN_ARCHIVE_PATH = "/debian"
 
 
 # ---------------------------------------------------------------------------
@@ -101,30 +97,6 @@ def sha256_file(path: Path) -> str:
             digest.update(chunk)
 
     return digest.hexdigest()
-
-
-def is_debian_archive(uri: str) -> bool:
-    """Check whether a URI points to Debian's main archive."""
-    if not isinstance(uri, str):
-        return False
-
-    try:
-        parsed = urlsplit(uri.strip())
-        _ = parsed.port
-
-        return (
-            parsed.scheme.lower() in {"http", "https"}
-            and parsed.hostname is not None
-            and parsed.hostname.lower() == DEBIAN_ARCHIVE
-            and parsed.path.rstrip("/") == DEBIAN_ARCHIVE_PATH
-            and parsed.username is None
-            and parsed.password is None
-            and not parsed.query
-            and not parsed.fragment
-        )
-
-    except ValueError:
-        return False
 
 
 def atomic_write(path: Path, content: bytes) -> None:
@@ -243,89 +215,45 @@ def replace_archive_uri(
     content: str,
     mirror_url: str,
 ) -> tuple[str, int]:
-    """
-    Replace official Debian main archive URIs.
-
-    Other repositories, including security repositories, remain unchanged.
-    """
+    """Replace the first repository URI in Deb822 sources."""
     mirror_url = normalize_url(mirror_url).rstrip("/")
     stanzas = parse_stanzas(content)
 
-    updated_stanzas: list[str] = []
-    replacements = 0
+    for index, stanza in enumerate(stanzas):
+        if re.search(r"(?im)^Enabled:[ \t]*no[ \t]*$", stanza):
+            continue
 
-    for stanza in stanzas:
         lines = stanza.splitlines(keepends=True)
 
-        uri_line_index: int | None = None
-        uri_values: list[str] = []
-        uri_is_folded = False
-
-        for index, line in enumerate(lines):
+        for line_index, line in enumerate(lines):
             field = re.match(
-                r"^([A-Za-z][A-Za-z0-9-]*):[ \t]*(.*?)(?:\r?\n)?$",
+                r"^([A-Za-z][A-Za-z0-9-]*):[ \t]*(.*?)(\r?\n)?$",
                 line,
             )
 
-            if field:
-                if field.group(1).lower() == "uris":
-                    uri_line_index = index
-                    uri_values.extend(field.group(2).split())
+            if not field or field.group(1).lower() != "uris":
+                continue
 
-            elif (
-                uri_line_index is not None
-                and line.strip()
-                and line[0] in (" ", "\t")
-            ):
-                uri_is_folded = True
-                uri_values.extend(line.split())
+            prefix, value, newline = field.groups()
+            uris = value.split()
 
-        matching_uris = [
-            uri for uri in uri_values
-            if is_debian_archive(uri)
-        ]
+            if not uris:
+                continue
 
-        if not matching_uris:
-            updated_stanzas.append(stanza)
-            continue
+            if len(uris) > 1:
+                raise ValueError(
+                    "Multiple URIs found in one repository stanza. "
+                    "Refusing to modify it automatically."
+                )
 
-        if uri_is_folded:
-            raise ValueError(
-                "A Debian archive URIs field uses folded lines. "
-                "Refusing to modify it automatically."
+            lines[line_index] = (
+                prefix + mirror_url + (newline or "")
             )
 
-        if uri_line_index is None:
-            updated_stanzas.append(stanza)
-            continue
+            stanzas[index] = "".join(lines)
+            return "".join(stanzas), 1
 
-        original_line = lines[uri_line_index]
-
-        field = re.match(
-            r"^([A-Za-z][A-Za-z0-9-]*:[ \t]*)(.*?)(\r?\n)?$",
-            original_line,
-        )
-
-        if field is None:
-            raise ValueError("Could not safely parse URIs field.")
-
-        prefix, value, newline = field.groups()
-
-        new_values = [
-            mirror_url if is_debian_archive(uri) else uri
-            for uri in value.split()
-        ]
-
-        lines[uri_line_index] = (
-            prefix
-            + " ".join(new_values)
-            + (newline or "")
-        )
-
-        replacements += len(matching_uris)
-        updated_stanzas.append("".join(lines))
-
-    return "".join(updated_stanzas), replacements
+    return "".join(stanzas), 0
 
 
 # ---------------------------------------------------------------------------
@@ -336,7 +264,7 @@ def replace_list_archive_uri(
     content: str,
     mirror_url: str,
 ) -> tuple[str, int]:
-    """Replace official Debian archive URIs in legacy .list files."""
+    """Replace the first active repository URI in a .list file."""
     mirror_url = normalize_url(mirror_url).rstrip("/")
 
     pattern = re.compile(
@@ -344,7 +272,6 @@ def replace_list_archive_uri(
     )
 
     updated_lines: list[str] = []
-    replacements = 0
 
     for line in content.splitlines(keepends=True):
         stripped = line.lstrip()
@@ -359,15 +286,20 @@ def replace_list_archive_uri(
             updated_lines.append(line)
             continue
 
-        prefix, uri, suffix = match.groups()
+        prefix, _, suffix = match.groups()
 
-        if is_debian_archive(uri):
-            uri = mirror_url
-            replacements += 1
+        updated_lines.append(prefix + mirror_url + suffix)
 
-        updated_lines.append(prefix + uri + suffix)
+        updated_lines.extend(
+            content.splitlines(keepends=True)[
+                len(updated_lines):
+            ]
+        )
 
-    return "".join(updated_lines), replacements
+        return "".join(updated_lines), 1
+
+    return "".join(updated_lines), 0
+
 
 
 # ---------------------------------------------------------------------------
@@ -583,7 +515,6 @@ def apply_mirror(
                 content,
                 mirror_url,
             )
-
         else:
             continue
 
@@ -593,7 +524,7 @@ def apply_mirror(
 
     if not changes:
         raise RuntimeError(
-            "No supported Debian archive repositories were found."
+            "No applicable repository entries were found."
         )
 
     backup_path = create_backup(
@@ -1080,67 +1011,163 @@ def generate_sources(
 def save_sources(
     mirror_url: str,
     output_path: str | Path,
-    source_config: dict[str, Any],
     force: bool = False,
     apt_root: Path = APT_ROOT,
     backup_root: Path | None = None,
 ) -> Path:
-    """Generate and atomically save an APT source configuration.
+    """Save a mirror by modifying an existing APT source configuration.
+
+    If output_path exists, its content is used as the source.
+    Otherwise, exactly one matching source file is required as a template.
 
     Files saved beneath apt_root are registered with restore_backup().
     Files saved elsewhere remain standalone exports.
     """
+
+    mirror_url = normalize_url(mirror_url).rstrip("/")
+
     output_path = Path(output_path).expanduser()
+
     if not output_path.is_absolute():
         output_path = Path.cwd() / output_path
+
     output_path = Path(os.path.abspath(output_path))
 
-    if output_path.suffix.lower() not in {".list", ".sources"}:
+    extension = output_path.suffix.lower()
+
+    if extension not in {".list", ".sources"}:
         raise ValueError(
             "Output path must have a .list or .sources extension."
         )
 
     if output_path.is_symlink():
-        raise ValueError("Refusing to write to a symbolic link.")
+        raise ValueError(
+            f"Refusing to write to a symbolic link: {output_path}"
+        )
 
-    if output_path.exists():
+    existed = output_path.exists()
+
+    if existed:
         if not output_path.is_file():
             raise ValueError("Output path must be a regular file.")
+
         if not force:
             raise FileExistsError(
-                f"{output_path} already exists. Use --force to overwrite it."
+                f"{output_path} already exists. "
+                "Use --force to overwrite it."
             )
 
-    content = generate_sources(
-        mirror_url=mirror_url,
-        source_config=source_config,
-        extension=output_path.suffix,
-    ).encode("utf-8")
+        source_file = output_path
 
-    output_path.parent.mkdir(parents=True, exist_ok=True)
+    else:
+        # Find an existing source file with the same format.
+        candidates: list[Path] = []
 
-    if output_path.parent.is_symlink():
-        raise ValueError("Output directory cannot be a symbolic link.")
+        for candidate in discover_sources(Path(apt_root)):
+            if candidate.suffix.lower() != extension:
+                continue
 
-    apt_root = Path(apt_root).resolve()
+            try:
+                candidate_content = candidate.read_text(
+                    encoding="utf-8"
+                )
+            except UnicodeDecodeError as exc:
+                raise ValueError(
+                    f"APT source file is not valid UTF-8: {candidate}"
+                ) from exc
+
+            if extension == ".sources":
+                _, count = replace_archive_uri(
+                    candidate_content,
+                    mirror_url,
+                )
+            else:
+                _, count = replace_list_archive_uri(
+                    candidate_content,
+                    mirror_url,
+                )
+
+            if count:
+                candidates.append(candidate)
+
+        if not candidates:
+            raise RuntimeError(
+                "No existing source file with a usable repository URI was found."
+            )
+
+        if len(candidates) > 1:
+            paths = ", ".join(str(path) for path in candidates)
+            raise RuntimeError(
+                "Multiple matching source files were found. "
+                "Specify an existing destination file to avoid ambiguity: "
+                f"{paths}"
+            )
+
+        source_file = candidates[0]
+
+    # Read the selected source configuration.
+    try:
+        original = source_file.read_bytes()
+        content = original.decode("utf-8")
+    except UnicodeDecodeError as exc:
+        raise ValueError(
+            f"APT source file is not valid UTF-8: {source_file}"
+        ) from exc
+
+    # Modify the first applicable repository URI.
+    if extension == ".sources":
+        updated, replacements = replace_archive_uri(
+            content,
+            mirror_url,
+        )
+    else:
+        updated, replacements = replace_list_archive_uri(
+            content,
+            mirror_url,
+        )
+
+    if replacements == 0:
+        raise RuntimeError(
+            f"No usable repository URI found in {source_file}."
+        )
+
+    new_content = updated.encode("utf-8")
+
+    apt_root = Path(apt_root).expanduser().resolve()
     managed_relative: Path | None = None
 
     try:
         managed_relative = output_path.relative_to(apt_root)
     except ValueError:
-        # Keep supporting arbitrary export paths. They are not part of
-        # the APT-root restore history.
         pass
 
     if managed_relative is not None:
         if not managed_relative.parts:
-            raise ValueError("Output path must be a file beneath the APT root.")
+            raise ValueError(
+                "Output path must be a file beneath the APT root."
+            )
 
-        output_path = _check_path_components(apt_root, managed_relative)
+        output_path = _check_path_components(
+            apt_root,
+            managed_relative,
+        )
+
         require_root(apt_root)
 
-    existed = output_path.exists()
+    # Create the destination directory only after validation succeeds.
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+    if output_path.parent.is_symlink():
+        raise ValueError(
+            "Output directory cannot be a symbolic link."
+        )
+
+    # Preserve the destination's metadata when overwriting.
+    # For a new destination, inherit metadata from the source file.
+    metadata_source = output_path if existed else source_file
+    source_stat = metadata_source.stat()
+
     original_content = output_path.read_bytes() if existed else None
+
     backup_path: Path | None = None
     manifest_path: Path | None = None
 
@@ -1153,15 +1180,25 @@ def save_sources(
             )
 
         backup_root = Path(backup_root)
+
         if backup_root.is_symlink():
-            raise ValueError("Backup directory cannot be a symbolic link.")
+            raise ValueError(
+                "Backup directory cannot be a symbolic link."
+            )
 
         backup_root.mkdir(parents=True, exist_ok=True)
+
         timestamp = datetime.now(timezone.utc).strftime(
             "%Y%m%dT%H%M%S%fZ"
         )
+
         backup_path = backup_root / timestamp
-        backup_path.mkdir(mode=0o700, parents=False, exist_ok=False)
+        backup_path.mkdir(
+            mode=0o700,
+            parents=False,
+            exist_ok=False,
+        )
+
         manifest_path = backup_path / "manifest.json"
 
         try:
@@ -1170,9 +1207,13 @@ def save_sources(
 
             if existed:
                 backup_relative = managed_relative.as_posix()
-                original = backup_path / managed_relative
-                original.parent.mkdir(parents=True, exist_ok=True)
-                shutil.copy2(output_path, original)
+                backup_file = backup_path / managed_relative
+                backup_file.parent.mkdir(
+                    parents=True,
+                    exist_ok=True,
+                )
+
+                shutil.copy2(output_path, backup_file)
                 original_hash = sha256_file(output_path)
 
             manifest = {
@@ -1184,10 +1225,12 @@ def save_sources(
                     "existed": existed,
                 }],
             }
+
             manifest_path.write_text(
                 json.dumps(manifest, indent=2),
                 encoding="utf-8",
             )
+
             os.chmod(manifest_path, 0o600)
 
         except Exception:
@@ -1205,17 +1248,24 @@ def save_sources(
             delete=False,
         ) as file:
             temp_path = Path(file.name)
-            file.write(content)
+            file.write(new_content)
             file.flush()
             os.fsync(file.fileno())
 
-        os.chmod(temp_path, 0o644)
+        os.chmod(temp_path, source_stat.st_mode & 0o7777)
+
+        if os.geteuid() == 0:
+            os.chown(
+                temp_path,
+                source_stat.st_uid,
+                source_stat.st_gid,
+            )
 
         if existed:
             os.replace(temp_path, output_path)
             temp_path = None
         else:
-            # Atomic no-overwrite creation.
+            # Atomic creation that refuses to overwrite an existing file.
             os.link(temp_path, output_path)
             temp_path.unlink()
             temp_path = None
@@ -1227,9 +1277,11 @@ def save_sources(
             manifest = json.loads(
                 manifest_path.read_text(encoding="utf-8")
             )
+
             manifest["files"][0]["applied_sha256"] = sha256_file(
                 output_path
             )
+
             atomic_write(
                 manifest_path,
                 json.dumps(manifest, indent=2).encode("utf-8"),
@@ -1246,6 +1298,7 @@ def save_sources(
                 else:
                     output_path.unlink(missing_ok=True)
                     _fsync_directory(output_path.parent)
+
             except Exception as error:
                 rollback_error = error
 
@@ -1254,8 +1307,8 @@ def save_sources(
 
         if rollback_error is not None:
             raise RuntimeError(
-                f"Saving failed and rollback was incomplete: {rollback_error}. "
-                f"Backup retained at: {backup_path}"
+                "Saving failed and rollback was incomplete: "
+                f"{rollback_error}. Backup retained at: {backup_path}"
             ) from exc
 
         raise

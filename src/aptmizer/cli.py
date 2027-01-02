@@ -1,4 +1,5 @@
-import asyncio, warnings
+import asyncio
+import warnings
 
 from aptmizer.arguments import create_parser
 from aptmizer.apt import run_apt
@@ -19,7 +20,6 @@ from aptmizer.display import (
     display_mirror_list,
     display_results,
 )
-from aptmizer.distro import detect_distribution
 from aptmizer.engine import do_test
 from aptmizer.mirror import get_config, get_mirror_list
 from aptmizer.summarize import summarize_results
@@ -45,6 +45,7 @@ def handle_config_command(args) -> None:
             args.url,
             apt_root=args.apt_root,
         )
+
         print(result)
         return
 
@@ -101,36 +102,14 @@ def main() -> None:
 
         benchmark_config = config.get("benchmark", {})
 
-        # Detect host distribution.
-        distribution = detect_distribution()
-
-        # Validate distribution compatibility before benchmarking.
-        catalog_distribution = benchmark_config.get(
-            "distribution", ""
-        ).lower()
-
         if args.save:
-            if distribution.family == "unknown":
-                raise RuntimeError(
-                    f"Cannot save APT sources on unsupported distribution: "
-                    f"{distribution.id}"
-                )
-
-            if catalog_distribution != distribution.family:
-                raise RuntimeError(
-                    f"Distribution mismatch: host uses {distribution.family}, "
-                    f"but the selected catalog targets "
-                    f"{catalog_distribution or 'unknown'}."
-                )
-
-            # Validate save destination before benchmarking.
             validate_save_target(
                 output_path=args.save,
                 force=args.force,
                 apt_root=args.apt_root,
             )
 
-        # Build a cache key from settings that affect benchmark results.
+        # Build cache key.
         cache_config = {
             "country": args.country,
             "region": args.region,
@@ -159,7 +138,6 @@ def main() -> None:
             results = cache["results"]
 
         else:
-            # Run the asynchronous benchmark.
             results = asyncio.run(
                 do_test(
                     country=args.country,
@@ -178,7 +156,6 @@ def main() -> None:
                 )
             )
 
-            # Save cache after successful benchmark.
             try:
                 save_cache(
                     results=results,
@@ -210,14 +187,12 @@ def main() -> None:
             save_sources(
                 mirror_url=best["url"],
                 output_path=args.save,
-                source_config=config.get("sources", {}),
                 force=args.force,
                 apt_root=args.apt_root,
             )
 
             print(f"Saved {best['url']} to {args.save}")
 
-        # Display final results.
         display_results(
             results,
             summary=summary,
