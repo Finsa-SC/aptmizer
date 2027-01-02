@@ -1,5 +1,4 @@
-import asyncio
-import warnings
+import asyncio, warnings
 
 from aptmizer.arguments import create_parser
 from aptmizer.apt import run_apt
@@ -13,12 +12,14 @@ from aptmizer.config import (
     get_active_mirror,
     restore_backup,
     save_sources,
+    validate_save_target,
 )
 from aptmizer.display import (
     display_live_result,
     display_mirror_list,
     display_results,
 )
+from aptmizer.distro import detect_distribution
 from aptmizer.engine import do_test
 from aptmizer.mirror import get_config, get_mirror_list
 from aptmizer.summarize import summarize_results
@@ -59,16 +60,16 @@ def main() -> None:
     parser = create_parser()
     args = parser.parse_args()
 
-    if args.force and not args.save:
-        parser.error("--force can only be used with --save.")
-
     try:
-        # APTmizer configuration commands
+        if args.force and not args.save:
+            parser.error("--force can only be used with --save.")
+
+        # APTmizer configuration commands.
         if args.command in {"config", "apply", "restore"}:
             handle_config_command(args)
             return
 
-        # APT package manager commands
+        # APT package manager commands.
         if args.command in {
             "update",
             "install",
@@ -81,7 +82,7 @@ def main() -> None:
             exit_code = run_apt([args.command, *args.packages])
             raise SystemExit(exit_code)
 
-        # Mirror catalog listing
+        # Mirror catalog listing.
         if args.mirror_list is not None:
             display_mirror_list(
                 location=args.mirror_list,
@@ -99,6 +100,35 @@ def main() -> None:
         )
 
         benchmark_config = config.get("benchmark", {})
+
+        # Detect host distribution.
+        distribution = detect_distribution()
+
+        # Validate distribution compatibility before benchmarking.
+        catalog_distribution = benchmark_config.get(
+            "distribution", ""
+        ).lower()
+
+        if args.save:
+            if distribution.family == "unknown":
+                raise RuntimeError(
+                    f"Cannot save APT sources on unsupported distribution: "
+                    f"{distribution.id}"
+                )
+
+            if catalog_distribution != distribution.family:
+                raise RuntimeError(
+                    f"Distribution mismatch: host uses {distribution.family}, "
+                    f"but the selected catalog targets "
+                    f"{catalog_distribution or 'unknown'}."
+                )
+
+            # Validate save destination before benchmarking.
+            validate_save_target(
+                output_path=args.save,
+                force=args.force,
+                apt_root=args.apt_root,
+            )
 
         # Build a cache key from settings that affect benchmark results.
         cache_config = {
@@ -148,7 +178,7 @@ def main() -> None:
                 )
             )
 
-            # Save only after the benchmark completes successfully.
+            # Save cache after successful benchmark.
             try:
                 save_cache(
                     results=results,
@@ -163,7 +193,10 @@ def main() -> None:
                 )
 
         # Generate sorted benchmark summary.
-        summary = summarize_results(results, sort_by=args.sort)
+        summary = summarize_results(
+            results,
+            sort_by=args.sort,
+        )
 
         # Save the best successful mirror.
         if args.save:
@@ -193,11 +226,11 @@ def main() -> None:
         )
 
     except (
-            ValueError,
-            FileNotFoundError,
-            FileExistsError,
-            PermissionError,
-            RuntimeError,
+        ValueError,
+        FileNotFoundError,
+        FileExistsError,
+        PermissionError,
+        RuntimeError,
     ) as error:
         parser.error(str(error))
 

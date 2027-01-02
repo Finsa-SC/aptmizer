@@ -1285,3 +1285,102 @@ def generate_signature() -> str:
         f"# Generated: {generated_at}\n"
         "# https://github.com/Finsa-SC/aptmizer\n"
     )
+
+
+def validate_save_target(
+    output_path: str | Path,
+    force: bool = False,
+    apt_root: Path = APT_ROOT,
+) -> Path:
+    output_path = Path(output_path).expanduser()
+
+    # Normalize the path without resolving symlinks.
+    if not output_path.is_absolute():
+        output_path = Path.cwd() / output_path
+
+    output_path = Path(os.path.abspath(output_path))
+
+    # Validate file extension.
+    if output_path.suffix.lower() not in {".list", ".sources"}:
+        raise ValueError(
+            "Output file must use either .list or .sources extension."
+        )
+
+    # Reject a symlink at the destination.
+    if output_path.is_symlink():
+        raise ValueError(
+            f"Output path cannot be a symbolic link: {output_path}"
+        )
+
+    # Validate an existing destination.
+    if output_path.exists():
+        if not output_path.is_file():
+            raise ValueError(
+                f"Output path is not a regular file: {output_path}"
+            )
+
+        if not force:
+            raise FileExistsError(
+                f"{output_path} already exists. Use --force to overwrite it."
+            )
+
+    # Validate the parent directory without creating it.
+    parent = output_path.parent
+
+    if parent.exists():
+        if parent.is_symlink():
+            raise ValueError(
+                f"Parent directory cannot be a symbolic link: {parent}"
+            )
+
+        if not parent.is_dir():
+            raise ValueError(
+                f"Parent path is not a directory: {parent}"
+            )
+
+    else:
+        # Walk upward until we find an existing ancestor.
+        ancestor = parent
+
+        while not ancestor.exists():
+            if ancestor == ancestor.parent:
+                raise ValueError(
+                    f"Cannot find an existing parent directory for {output_path}"
+                )
+
+            ancestor = ancestor.parent
+
+        if ancestor.is_symlink() or not ancestor.is_dir():
+            raise ValueError(
+                f"Invalid parent directory: {ancestor}"
+            )
+
+    # Determine whether this is a managed APT configuration path.
+    apt_root = Path(apt_root).expanduser().resolve()
+
+    try:
+        relative_path = output_path.relative_to(apt_root)
+    except ValueError:
+        # Standalone exports do not require root privileges.
+        return output_path
+
+    # Check existing components under apt_root for symlinks.
+    current = apt_root
+
+    for part in relative_path.parts[:-1]:
+        current = current / part
+
+        if current.is_symlink():
+            raise ValueError(
+                f"APT path contains a symbolic link: {current}"
+            )
+
+        if current.exists() and not current.is_dir():
+            raise ValueError(
+                f"APT path component is not a directory: {current}"
+            )
+
+    # Managed APT configuration changes require root privileges.
+    require_root(apt_root)
+
+    return output_path
