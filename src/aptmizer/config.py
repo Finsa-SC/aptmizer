@@ -227,27 +227,24 @@ def replace_archive_uri(
 
         for line_index, line in enumerate(lines):
             field = re.match(
-                r"^([A-Za-z][A-Za-z0-9-]*):[ \t]*(.*?)(\r?\n)?$",
+                r"^([A-Za-z][A-Za-z0-9-]*:)([ \t]*)(.*?)([ \t]*)(\r?\n)?$",
                 line,
             )
 
-            if not field or field.group(1).lower() != "uris":
+            if not field or field.group(1)[:-1].lower() != "uris":
                 continue
 
-            prefix, value, newline = field.groups()
-            uris = value.split()
+            uri_value = field.group(3)
 
-            if not uris:
+            if not uri_value.strip():
                 continue
-
-            if len(uris) > 1:
-                raise ValueError(
-                    "Multiple URIs found in one repository stanza. "
-                    "Refusing to modify it automatically."
-                )
 
             lines[line_index] = (
-                prefix + mirror_url + (newline or "")
+                field.group(1)
+                + field.group(2)
+                + mirror_url
+                + field.group(4)
+                + (field.group(5) or "")
             )
 
             stanzas[index] = "".join(lines)
