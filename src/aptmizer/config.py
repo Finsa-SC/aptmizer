@@ -457,7 +457,6 @@ def _load_backup_manifest(
         manifest = json.loads(
             manifest_path.read_text(encoding="utf-8")
         )
-
     except (OSError, json.JSONDecodeError) as exc:
         raise RuntimeError(
             "Could not read backup manifest."
@@ -477,40 +476,55 @@ def _load_backup_manifest(
             raise RuntimeError("Invalid backup manifest entry.")
 
         relative = _safe_relative_path(entry.get("path"))
-        backup_relative = _safe_relative_path(entry.get("backup"))
+        existed = entry.get("existed", True)
 
-        if relative in seen:
+        if not isinstance(existed, bool):
             raise RuntimeError(
-                f"Duplicate backup path: {relative}"
+                f"Invalid original-file state: {relative}"
             )
 
+        if relative in seen:
+            raise RuntimeError(f"Duplicate backup path: {relative}")
         seen.add(relative)
 
         target = _check_path_components(apt_root, relative)
-        original = _check_path_components(
-            backup_path,
-            backup_relative,
-        )
 
-        if not target.is_file() or not original.is_file():
-            raise RuntimeError(
-                f"Missing backup or target file: {relative}"
+        if target.is_symlink() or not target.is_file():
+            raise RuntimeError(f"Missing or unsafe target file: {relative}")
+
+        backup_value = entry.get("backup")
+
+        if existed:
+            backup_relative = _safe_relative_path(backup_value)
+            original = _check_path_components(
+                backup_path,
+                backup_relative,
             )
 
-        original_hash = entry.get("original_sha256")
+            if original.is_symlink() or not original.is_file():
+                raise RuntimeError(
+                    f"Missing or unsafe original backup: {relative}"
+                )
 
-        if (
-            not isinstance(original_hash, str)
-            or not re.fullmatch(r"[a-fA-F0-9]{64}", original_hash)
-        ):
-            raise RuntimeError(
-                f"Invalid original checksum: {relative}"
-            )
+            original_hash = entry.get("original_sha256")
 
-        if sha256_file(original) != original_hash:
-            raise RuntimeError(
-                f"Backup integrity check failed: {relative}"
-            )
+            if (
+                not isinstance(original_hash, str)
+                or not re.fullmatch(r"[a-fA-F0-9]{64}", original_hash)
+            ):
+                raise RuntimeError(
+                    f"Invalid original checksum: {relative}"
+                )
+
+            if sha256_file(original) != original_hash:
+                raise RuntimeError(
+                    f"Backup integrity check failed: {relative}"
+                )
+        else:
+            if backup_value is not None or entry.get("original_sha256") is not None:
+                raise RuntimeError(
+                    f"Unexpected original backup for new file: {relative}"
+                )
 
         applied_hash = entry.get("applied_sha256")
 
@@ -646,6 +660,45 @@ def apply_mirror(
 # Restore backup
 # ---------------------------------------------------------------------------
 
+def _fsync_directory(directory: Path) -> None:
+    """Persist directory-entry changes."""
+    directory_fd = os.open(directory, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        os.fsync(directory_fd)
+    finally:
+        os.close(directory_fd)
+
+
+def _restore_file_state(path: Path, content: bytes) -> None:
+    """Atomically create or replace a regular file during rollback."""
+    if path.is_symlink():
+        raise ValueError(f"Refusing to modify symbolic link: {path}")
+
+    if path.is_file():
+        atomic_write(path, content)
+        return
+
+    temp_path: Path | None = None
+    try:
+        with tempfile.NamedTemporaryFile(
+            mode="wb",
+            dir=path.parent,
+            prefix=".aptmizer-",
+            delete=False,
+        ) as file:
+            temp_path = Path(file.name)
+            file.write(content)
+            file.flush()
+            os.fsync(file.fileno())
+
+        os.chmod(temp_path, 0o644)
+        os.link(temp_path, path)
+        _fsync_directory(path.parent)
+    finally:
+        if temp_path is not None:
+            temp_path.unlink(missing_ok=True)
+
+
 def restore_backup(
     apt_root: Path = APT_ROOT,
     backup_root: Path | None = None,
@@ -680,32 +733,28 @@ def restore_backup(
     )
 
     if not backups:
-        raise FileNotFoundError(
-            "No APTmizer backup was found."
-        )
+        raise FileNotFoundError("No APTmizer backup was found.")
 
     backup_path = backups[-1]
+    manifest = _load_backup_manifest(backup_path, apt_root)
 
-    manifest = _load_backup_manifest(
-        backup_path,
-        apt_root,
-    )
-
-    restore_items: list[tuple[Path, Path]] = []
+    restore_items: list[tuple[Path, Path | None, bool]] = []
 
     # Validate every file before modifying any file.
     for entry in manifest["files"]:
         relative = _safe_relative_path(entry["path"])
-        backup_relative = _safe_relative_path(entry["backup"])
-
         target = _check_path_components(apt_root, relative)
-        original = _check_path_components(
-            backup_path,
-            backup_relative,
-        )
+        existed = entry.get("existed", True)
+
+        original: Path | None = None
+        if existed:
+            backup_relative = _safe_relative_path(entry["backup"])
+            original = _check_path_components(
+                backup_path,
+                backup_relative,
+            )
 
         applied_hash = entry.get("applied_sha256")
-
         if not applied_hash:
             raise RuntimeError(
                 f"Backup has no completed-application checksum: {relative}"
@@ -713,31 +762,32 @@ def restore_backup(
 
         if sha256_file(target) != applied_hash:
             raise RuntimeError(
-                f"{target} changed after APTmizer applied its mirror. "
+                f"{target} changed after APTmizer saved it. "
                 "Refusing to overwrite external changes."
             )
 
-        restore_items.append((target, original))
+        restore_items.append((target, original, existed))
 
     before_restore = {
         target: target.read_bytes()
-        for target, _ in restore_items
+        for target, _, _ in restore_items
     }
 
     try:
-        for target, original in restore_items:
-            atomic_write(
-                target,
-                original.read_bytes(),
-            )
+        for target, original, existed in restore_items:
+            if existed:
+                assert original is not None
+                atomic_write(target, original.read_bytes())
+            else:
+                target.unlink()
+                _fsync_directory(target.parent)
 
     except Exception as exc:
         rollback_errors: list[str] = []
 
         for target, content in reversed(list(before_restore.items())):
             try:
-                atomic_write(target, content)
-
+                _restore_file_state(target, content)
             except Exception as rollback_error:
                 rollback_errors.append(
                     f"{target}: {rollback_error}"
@@ -752,9 +802,11 @@ def restore_backup(
         raise
 
     return {
-        "restored_files": [
+        "restored_files": [str(target) for target, _, _ in restore_items],
+        "removed_files": [
             str(target)
-            for target, _ in restore_items
+            for target, _, existed in restore_items
+            if not existed
         ],
         "backup": str(backup_path),
     }
@@ -1030,9 +1082,18 @@ def save_sources(
     output_path: str | Path,
     source_config: dict[str, Any],
     force: bool = False,
+    apt_root: Path = APT_ROOT,
+    backup_root: Path | None = None,
 ) -> Path:
-    """Generate and atomically save an APT source configuration."""
+    """Generate and atomically save an APT source configuration.
+
+    Files saved beneath apt_root are registered with restore_backup().
+    Files saved elsewhere remain standalone exports.
+    """
     output_path = Path(output_path).expanduser()
+    if not output_path.is_absolute():
+        output_path = Path.cwd() / output_path
+    output_path = Path(os.path.abspath(output_path))
 
     if output_path.suffix.lower() not in {".list", ".sources"}:
         raise ValueError(
@@ -1040,44 +1101,105 @@ def save_sources(
         )
 
     if output_path.is_symlink():
-        raise ValueError(
-            "Refusing to write to a symbolic link."
-        )
+        raise ValueError("Refusing to write to a symbolic link.")
 
     if output_path.exists():
         if not output_path.is_file():
-            raise ValueError(
-                "Output path must be a regular file."
-            )
-
+            raise ValueError("Output path must be a regular file.")
         if not force:
             raise FileExistsError(
-                f"{output_path} already exists. "
-                "Use --force to overwrite it."
+                f"{output_path} already exists. Use --force to overwrite it."
             )
 
     content = generate_sources(
         mirror_url=mirror_url,
         source_config=source_config,
         extension=output_path.suffix,
-    )
+    ).encode("utf-8")
 
-    output_path.parent.mkdir(
-        parents=True,
-        exist_ok=True,
-    )
+    output_path.parent.mkdir(parents=True, exist_ok=True)
 
     if output_path.parent.is_symlink():
-        raise ValueError(
-            "Output directory cannot be a symbolic link."
+        raise ValueError("Output directory cannot be a symbolic link.")
+
+    apt_root = Path(apt_root).resolve()
+    managed_relative: Path | None = None
+
+    try:
+        managed_relative = output_path.relative_to(apt_root)
+    except ValueError:
+        # Keep supporting arbitrary export paths. They are not part of
+        # the APT-root restore history.
+        pass
+
+    if managed_relative is not None:
+        if not managed_relative.parts:
+            raise ValueError("Output path must be a file beneath the APT root.")
+
+        output_path = _check_path_components(apt_root, managed_relative)
+        require_root(apt_root)
+
+    existed = output_path.exists()
+    original_content = output_path.read_bytes() if existed else None
+    backup_path: Path | None = None
+    manifest_path: Path | None = None
+
+    if managed_relative is not None:
+        if backup_root is None:
+            backup_root = (
+                BACKUP_DIR
+                if apt_root == APT_ROOT.resolve()
+                else apt_root / ".aptmizer-backups"
+            )
+
+        backup_root = Path(backup_root)
+        if backup_root.is_symlink():
+            raise ValueError("Backup directory cannot be a symbolic link.")
+
+        backup_root.mkdir(parents=True, exist_ok=True)
+        timestamp = datetime.now(timezone.utc).strftime(
+            "%Y%m%dT%H%M%S%fZ"
         )
+        backup_path = backup_root / timestamp
+        backup_path.mkdir(mode=0o700, parents=False, exist_ok=False)
+        manifest_path = backup_path / "manifest.json"
+
+        try:
+            backup_relative: str | None = None
+            original_hash: str | None = None
+
+            if existed:
+                backup_relative = managed_relative.as_posix()
+                original = backup_path / managed_relative
+                original.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(output_path, original)
+                original_hash = sha256_file(output_path)
+
+            manifest = {
+                "created_at": datetime.now(timezone.utc).isoformat(),
+                "files": [{
+                    "path": managed_relative.as_posix(),
+                    "backup": backup_relative,
+                    "original_sha256": original_hash,
+                    "existed": existed,
+                }],
+            }
+            manifest_path.write_text(
+                json.dumps(manifest, indent=2),
+                encoding="utf-8",
+            )
+            os.chmod(manifest_path, 0o600)
+
+        except Exception:
+            shutil.rmtree(backup_path, ignore_errors=True)
+            raise
 
     temp_path: Path | None = None
+    saved = False
 
     try:
         with tempfile.NamedTemporaryFile(
-            mode="w",
-            encoding="utf-8",
+            mode="wb",
             dir=output_path.parent,
             prefix=".aptmizer-",
             delete=False,
@@ -1089,25 +1211,54 @@ def save_sources(
 
         os.chmod(temp_path, 0o644)
 
-        if force:
+        if existed:
             os.replace(temp_path, output_path)
             temp_path = None
-
         else:
-            # Atomic no-overwrite operation.
+            # Atomic no-overwrite creation.
             os.link(temp_path, output_path)
             temp_path.unlink()
             temp_path = None
 
-        directory_fd = os.open(
-            output_path.parent,
-            os.O_RDONLY | os.O_DIRECTORY,
-        )
+        _fsync_directory(output_path.parent)
+        saved = True
 
-        try:
-            os.fsync(directory_fd)
-        finally:
-            os.close(directory_fd)
+        if manifest_path is not None:
+            manifest = json.loads(
+                manifest_path.read_text(encoding="utf-8")
+            )
+            manifest["files"][0]["applied_sha256"] = sha256_file(
+                output_path
+            )
+            atomic_write(
+                manifest_path,
+                json.dumps(manifest, indent=2).encode("utf-8"),
+            )
+
+    except Exception as exc:
+        rollback_error: Exception | None = None
+
+        if saved:
+            try:
+                if existed:
+                    assert original_content is not None
+                    atomic_write(output_path, original_content)
+                else:
+                    output_path.unlink(missing_ok=True)
+                    _fsync_directory(output_path.parent)
+            except Exception as error:
+                rollback_error = error
+
+        if backup_path is not None and rollback_error is None:
+            shutil.rmtree(backup_path, ignore_errors=True)
+
+        if rollback_error is not None:
+            raise RuntimeError(
+                f"Saving failed and rollback was incomplete: {rollback_error}. "
+                f"Backup retained at: {backup_path}"
+            ) from exc
+
+        raise
 
     finally:
         if temp_path is not None:

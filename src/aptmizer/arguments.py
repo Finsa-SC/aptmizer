@@ -187,6 +187,13 @@ Mirror locations:
         help="overwrite an existing output file when using --save",
     )
 
+    parser.add_argument(
+        "--apt-root",
+        type=Path,
+        default=APT_ROOT,
+        help="APT configuration root (default: /etc/apt)",
+    )
+
 
     # Custom TOML catalog
     catalog = parser.add_argument_group("Catalog configuration")

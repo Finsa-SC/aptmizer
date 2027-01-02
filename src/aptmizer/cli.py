@@ -11,7 +11,8 @@ from aptmizer.cache import (
 from aptmizer.config import (
     apply_mirror,
     get_active_mirror,
-    restore_backup, save_sources,
+    restore_backup,
+    save_sources,
 )
 from aptmizer.display import (
     display_live_result,
@@ -104,6 +105,7 @@ def main() -> None:
             "country": args.country,
             "region": args.region,
             "iterations": args.iteration,
+            "protocol": args.protocol,
             "max_download_time": args.max_download_time,
             "max_clients": args.max_clients,
             "request_timeout": args.request_timeout,
@@ -177,6 +179,7 @@ def main() -> None:
                 output_path=args.save,
                 source_config=config.get("sources", {}),
                 force=args.force,
+                apt_root=args.apt_root,
             )
 
             print(f"Saved {best['url']} to {args.save}")
